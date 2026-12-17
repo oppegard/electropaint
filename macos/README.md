@@ -51,16 +51,21 @@ binding to change the animation.
 
 ## Replay a recording
 
-The screensaver and preview seed each new view from the current time in
-whole seconds. To replay the long run from [hirudov’s Indy recording](https://youtu.be/tf5xnR_Qj6Y?t=12),
-build the app, then run this command from the repository root.
+To replay [the long run at 0:12 in hirudov’s Indy video](https://youtu.be/tf5xnR_Qj6Y?t=12),
+build the app and run this command from the repository root. For a
+side-by-side comparison, start the preview when the first red square appears.
 
 ```sh
-ELECTROPAINT_SEED=747693121 'macos/build/Electropaint Preview.app/Contents/MacOS/Electropaint'
+open -n --env ELECTROPAINT_SEED=747693121 'macos/build/Electropaint Preview.app'
 ```
 
-Use `747693110` for the short run. The preview accepts decimal seeds from
-0 through 4294967295. The full-screen saver always uses the clock. On the
+The `-n` flag opens a new instance even if Preview is already running.
+The seed applies only to that instance. If you downloaded the ZIP, run
+the command from the extracted folder and omit `macos/build/`.
+
+Use `747693110` for [the short run at 0:01](https://youtu.be/tf5xnR_Qj6Y?t=1).
+The preview accepts decimal seeds from 0 through 4294967295. By default,
+the preview and screensaver use the current time in whole seconds. On the
 web, append `?seed=747693121` to the page address to see the same patterns.
 
 ## Display refresh and playback speed
