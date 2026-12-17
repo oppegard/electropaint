@@ -1,6 +1,6 @@
 import type { ElectropaintMode, TimelineV1 } from "./types";
 import { IAMRALPHT_PROFILE } from "./iamralpht";
-import { MELLO_PROFILE } from "./mello";
+import { MELLO_PROFILE, MELLO_TICK_RATE } from "./mello";
 
 export const CLASSIC_RECONSTRUCTION: TimelineV1 = {
   version: 1,
@@ -95,7 +95,7 @@ export function melloReconstructionForMode(mode: ElectropaintMode = "iris-gt"): 
   return {
     version: 1,
     mode,
-    tickRate: 60,
+    tickRate: MELLO_TICK_RATE,
     compatibilityPolicy: "corrected",
     metadata: {
       title: "Electropaint 1994 default script",

@@ -1,7 +1,7 @@
 import { definitionById, stableControlIds } from "./controls";
 import { ElectropaintEngine, TICK_RATE } from "./engine";
 import { IAMRALPHT_PROFILE } from "./iamralpht";
-import { MELLO_PROFILE } from "./mello";
+import { MELLO_PROFILE, MELLO_TICK_RATE } from "./mello";
 import type {
   CompatibilityPolicy,
   ElectropaintMode,
@@ -24,7 +24,10 @@ export function validateTimeline(value: unknown): TimelineValidationResult {
   if (value.mode !== "classic" && value.mode !== "iris-gt") {
     return { ok: false, error: "Timeline mode must be classic or iris-gt." };
   }
-  if (value.tickRate !== TICK_RATE) return { ok: false, error: "Timeline tickRate must be 60." };
+  const mello = isRecord(value.metadata) && value.metadata.profile === MELLO_PROFILE;
+  if (value.tickRate !== TICK_RATE && !(mello && value.tickRate === MELLO_TICK_RATE)) {
+    return { ok: false, error: mello ? "Mello tickRate must be 36 or 60." : "Timeline tickRate must be 60." };
+  }
   if (value.compatibilityPolicy !== "corrected" && value.compatibilityPolicy !== "source") {
     return { ok: false, error: "Timeline compatibilityPolicy must be corrected or source." };
   }
@@ -88,7 +91,7 @@ export function validateTimeline(value: unknown): TimelineValidationResult {
     timeline: {
       version: 1,
       mode: value.mode,
-      tickRate: TICK_RATE,
+      tickRate: value.tickRate,
       compatibilityPolicy: value.compatibilityPolicy,
       events,
       loop: {
@@ -185,6 +188,13 @@ export class TimelineRecorder {
       metadata: { title, reconstructed: false },
     };
   }
+}
+
+// Keep a fractional step between callbacks, with the same stall limit as EPClock.h.
+export function advancePlayback(fraction: number, elapsedMs: number, tickRate: TimelineV1["tickRate"]) {
+  const progress = fraction + Math.min(8, Math.max(0, elapsedMs) * tickRate / 1000);
+  const steps = Math.floor(progress + 1e-8);
+  return { steps, fraction: Math.max(0, progress - steps) };
 }
 
 export class TimelinePlayback {

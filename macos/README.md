@@ -57,14 +57,17 @@ Both bundles share this driver; the demo has no separate animation timer.
 A 60 Hz timer is used only when there is no attached display or display-link
 setup fails. Window changes replace the driver; monitor changes update its refresh request.
 
-The script, random generator and history still advance at 60 steps per second.
-Extra presentations reuse the original source's interpolation of history,
-angles and HLS colors; the global wheel angle is interpolated with the same
-wrap rule. Fill and outline flags change at simulation boundaries. This works
-with fractional refresh rates and nonmultiples of 60, without speeding up the
-1994 sequence. A fixed one-step presentation buffer adds about 16.7 ms latency.
-Pause/resume preserves the buffered phase; long stalls discard elapsed time
-beyond eight simulation steps to keep catch-up bounded.
+The screensaver and preview advance the script at **36 steps per second**.
+The [IRIX timing analysis](../docs/irix-timing.md) explains how a recording
+of an SGI Indy led to this choice. Only simulation steps can advance
+the controls, random sequence and history. Between steps, the renderer
+interpolates positions, angles and HLS colors. It handles wraparound
+for the global wheel angle. Fill and outline flags change at step boundaries.
+
+The renderer buffers one step, which adds about 27.8 ms of latency.
+Pause and resume preserve the fractional position within the step.
+After a long stall, the clock processes at most eight steps (about 222 ms)
+and discards the remaining delay.
 
 Canonical drawing endpoints retain the existing source-oracle equivalence.
 Intermediate images are source-based interpolations, not historical frames
@@ -93,14 +96,12 @@ use time, as upstream does; tests use zero, as upstream's `TEST` build does.
 The native graphics shim and empty platform header replace upstream's
 OpenGL-dependent headers. No changes to the preserved engine are required.
 
-The original harness advances one simulation frame per display invocation,
-without a fixed wall-clock rate. This version advances simulation at 60 Hz,
-with at most eight ticks after a delayed callback. It retains the binary's 300-degree GLU
-projection (an inverted 60-degree view at distance four) and zero-size mirror
-copies, which are discarded before submitting Metal lines. Depth testing,
-culling, blending, and antialiasing remain disabled. OpenGL clip depth is
-converted to Metal's range; fills are triangulated and outlines use one
-physical-pixel native lines. Rasterization edge coverage can differ from
+The Mac preserves the original 300-degree GLU projection (an inverted
+60-degree view at distance four). It discards zero-size mirror copies
+before submitting Metal lines. Depth testing, culling, blending and
+antialiasing remain disabled. The adapter converts OpenGL clip depth to
+Metal's range and triangulates fills. Outlines use native lines one
+physical pixel wide. Rasterization edge coverage can differ from
 historical OpenGL hardware.
 
 The shipped one-wing presentation differs from the restored four-wing mode

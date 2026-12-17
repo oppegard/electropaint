@@ -35,14 +35,17 @@ The surviving source represents two historical editions:
 - The IRIS_GT edition adds RGB color, alpha blending, lighting, material and
   depth controls, ribbons, and additional color channels.
 
+[How fast did Electropaint run on an SGI Indy?](docs/irix-timing.md)
+traces the display loop through the recovered MIPS code and compares it
+with a recording of the screensaver running on IRIX 6.2.
+
 ## Project goal
 
 The goal is to preserve the behavior and character of those editions in a
 browser, not merely reproduce a similar animation. The port therefore aims to:
 
 - translate the source constants, defaults, history, interpolation, matrix
-  order, color behavior, and compound controls into a deterministic 60 Hz
-  engine;
+  order, color behavior, and compound controls into a deterministic engine;
 - express the original fixed-function graphics behavior explicitly in WebGL2,
   including accumulation, smear, smooth, stippled fade, outlines, alpha,
   lighting, and depth;
@@ -53,7 +56,13 @@ browser, not merely reproduce a similar animation. The port therefore aims to:
 The default session is a deterministic reconstruction of the famous “mello”
 script in [Electropaint 1994 (OpenGL,
 decompiled)](https://sgi-demos.org/sgi-demos/demos/ep-1994-ogl-decomp/web/).
-It includes the script's smooth HLS color, randomized actuator timing, and
+Like the Mac screensaver and preview, it runs at **36 steps per second**
+and draws intermediate poses at the display refresh rate. Both looks keep
+the same pace. Live controls and other sessions run at 60 steps per second.
+New `mello` timelines save the 36 Hz rate. Older files retain their saved
+60 Hz rate when imported.
+
+The script uses smooth HLS color, randomized actuator timing and a
 128-shape transform history. Press `M` to switch between the shipped 1994
 camera/single-wing appearance and its restored OpenGL camera/four mirrored
 wings. As in the decompiled demo, this changes only the presentation; the

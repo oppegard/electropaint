@@ -8,7 +8,7 @@ import {
 } from "./reconstructed";
 import { MELLO_PROFILE } from "./mello";
 import { ElectropaintRenderer } from "./renderer";
-import { TimelinePlayback, TimelineRecorder, validateTimeline } from "./timeline";
+import { advancePlayback, TimelinePlayback, TimelineRecorder, validateTimeline } from "./timeline";
 import type {
   CompatibilityPolicy,
   ControlDefinition,
@@ -443,6 +443,7 @@ function startTimeline(timeline: TimelineV1, message?: string): void {
   activeTimeline = structuredClone(timeline);
   playback = new TimelinePlayback(activeTimeline);
   playback.start(engine);
+  resetClock();
   motionPaused = reducedMotion;
   playback.beforeStep(engine);
   engine.step();
@@ -476,7 +477,7 @@ function startTimeline(timeline: TimelineV1, message?: string): void {
       ? "Reduced motion is enabled; Ralph Thomas’s Elektropaint.js reconstruction is paused on its initial frame."
       : "Reduced motion is enabled; the reconstructed session is paused on its initial frame."
     : isMello
-      ? "Playing the decompiled 1994 “mello” default script. Press M to toggle the shipped and restored OpenGL looks without restarting."
+      ? `Playing the 1994 “mello” script at ${timeline.tickRate} Hz. Press M to switch looks without restarting.`
       : isIamralpht
       ? "Playing Ralph Thomas’s Elektropaint.js behavior as a deterministic reconstructed session. Choose Continue to return to live controls."
       : "Playing a deterministic reconstructed showcase at 60 Hz."));
@@ -510,6 +511,7 @@ function releaseReconstructionForLiveControls(): boolean {
   if (!engine.reconstructionProfile) return false;
   playback.continueLive();
   engine.reset(modeSelect.value as ElectropaintMode, policySelect.value as CompatibilityPolicy);
+  resetClock();
   sessionSelect.value = "custom";
   controlsRoot.inert = false;
   controlsRoot.setAttribute("aria-disabled", "false");
@@ -652,32 +654,35 @@ document.addEventListener("keydown", (event) => {
 
 document.addEventListener("visibilitychange", () => {
   lastFrame = performance.now();
-  accumulator = 0;
   if (!document.hidden) setStatus("Simulation resumed without a hidden-tab catch-up jump.");
 });
 
 let lastFrame = performance.now();
-let accumulator = 0;
-const fixedMilliseconds = 1000 / TICK_RATE;
+let fraction = 0;
 let controlSyncCounter = 0;
 
+function resetClock(): void {
+  lastFrame = performance.now();
+  fraction = 0;
+}
+
 function frame(now: number): void {
-  const elapsed = Math.min(now - lastFrame, 250);
+  const elapsed = now - lastFrame;
   lastFrame = now;
-  if (!document.hidden && !motionPaused) {
-    accumulator += elapsed;
-    let steps = 0;
-    while (accumulator >= fixedMilliseconds && steps < 8) {
+  const running = !document.hidden && !motionPaused;
+  const mello = engine.reconstructionProfile === MELLO_PROFILE;
+  if (running) {
+    const update = advancePlayback(fraction, elapsed, mello ? activeTimeline.tickRate : TICK_RATE);
+    fraction = update.fraction;
+    for (let i = 0; i < update.steps; i++) {
       playback.beforeStep(engine);
       engine.step();
       playback.afterStep(engine);
-      accumulator -= fixedMilliseconds;
-      steps += 1;
     }
-    if (steps === 8) accumulator = 0;
   }
-  if (renderer.available && (renderedTick !== engine.tick || renderedRevision !== renderRevision)) {
-    renderer.render(engine.renderData());
+  const interpolate = running && mello;
+  if (renderer.available && (interpolate || renderedTick !== engine.tick || renderedRevision !== renderRevision)) {
+    renderer.render(engine.renderData(interpolate ? fraction : 1));
     renderedTick = engine.tick;
     renderedRevision = renderRevision;
   }

@@ -65,7 +65,7 @@ export interface TimelineEventV1 {
 export interface TimelineV1 {
   version: 1;
   mode: ElectropaintMode;
-  tickRate: 60;
+  tickRate: 36 | 60;
   compatibilityPolicy: CompatibilityPolicy;
   events: TimelineEventV1[];
   loop: {

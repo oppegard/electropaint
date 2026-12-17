@@ -425,9 +425,9 @@ export class ElectropaintEngine {
     };
   }
 
-  renderData(): RenderData {
+  renderData(fraction = 1): RenderData {
     if (this.reconstruction) {
-      return this.reconstruction.renderData(this.mode, this.compatibilityPolicy, this.tick);
+      return this.reconstruction.renderData(this.mode, this.compatibilityPolicy, this.tick, fraction);
     }
     const squares: RenderSquare[] = [];
     const ribbons: RenderRibbonVertex[][] = [];
