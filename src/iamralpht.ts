@@ -17,7 +17,7 @@ import type {
 
 // Reconstructs Ralph Thomas's Elektropaint.js implementation:
 // https://github.com/iamralpht/elektropaintjs
-export const IAMRALPHT_PROFILE: ReconstructionProfile = "iamralpht-elektropaintjs";
+export const IAMRALPHT_PROFILE = "iamralpht-elektropaintjs" as const satisfies ReconstructionProfile;
 export const IAMRALPHT_SEED = 0x45504a53;
 export const IAMRALPHT_HISTORY_LENGTH = 40;
 

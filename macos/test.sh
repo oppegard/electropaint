@@ -5,6 +5,9 @@ mkdir -p macos/build
 xcrun clang -std=gnu11 -g -O1 -fsanitize=address,undefined \
     macos/EPAdapter.c macos/tests.c -o macos/build/engine-tests
 macos/build/engine-tests
+xcrun clang -std=gnu11 -g -O1 -fsanitize=address,undefined \
+    macos/EPIndy.c macos/indy-tests.c -o macos/build/indy-tests
+macos/build/indy-tests
 case "${1:-}" in
     --engine-only) exit 0 ;;
     '') ;;

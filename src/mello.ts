@@ -1,4 +1,5 @@
 import {
+  foldTwixt,
   hlsToRgb,
   multiply,
   rotationX,
@@ -6,6 +7,7 @@ import {
   rotationZ,
   scaling,
   translation,
+  twixt,
   wrap,
   type Mat4,
 } from "./math";
@@ -20,6 +22,7 @@ import type {
 // Reconstructs the decompiled 1994 OpenGL screensaver and its "mello" script:
 // https://github.com/sgi-demos/sgi-demos/tree/main/demos/ep-1994-ogl-decomp
 export const MELLO_PROFILE = "ep-1994-ogl-decomp" as const satisfies ReconstructionProfile;
+export const MELLO_TICK_RATE = 36;
 export const MELLO_HISTORY_LENGTH = 128;
 export const MELLO_VISIBLE_COUNT = 40;
 
@@ -114,6 +117,7 @@ export class MelloReconstruction {
   private frame = 0;
   private point = 0;
   private wheel = 0;
+  private previousWheel = 0;
   private globalSpin = 0;
   private globalFlip = 0;
   private initialized = false;
@@ -147,6 +151,7 @@ export class MelloReconstruction {
     sample.flip = this.globalFlip;
     sample.spin = this.globalSpin;
     this.history[this.point] = sample;
+    this.previousWheel = this.wheel;
     this.wheel = wrap(this.wheel - this.actuators.wheel.value, 0, 360);
   }
 
@@ -176,25 +181,25 @@ export class MelloReconstruction {
     mode: ElectropaintMode,
     compatibilityPolicy: CompatibilityPolicy,
     tick: number,
+    fraction = 1,
   ): RenderData {
     const squares: RenderSquare[] = [];
-    let chain: Mat4 = rotationX(this.wheel);
+    if (this.frame < 2) fraction = 1;
+    const wheel = fraction === 1 ? this.wheel : fraction === 0 ? this.previousWheel
+      : foldTwixt(this.wheel, this.previousWheel, fraction, 360);
+    let chain: Mat4 = rotationX(wheel);
+    const samples: MelloSample[] = [];
 
     // draw_wings first backs the whole chain through half of the visible zoom
     // history, then walks forward while applying each square's transforms.
     for (let offset = 0; offset < MELLO_VISIBLE_COUNT; offset += 1) {
-      const sample = this.history[this.historyIndex(this.point - offset - 1)] ?? blankSample();
+      const sample = this.sampleAt(this.point - offset - 1, fraction);
+      samples.push(sample);
       chain = multiply(chain, translation(0, 0, sample.zoom * -0.5));
     }
 
-    for (let offset = 0; offset < MELLO_VISIBLE_COUNT; offset += 1) {
-      const sample = this.history[this.historyIndex(this.point - offset - 1)] ?? blankSample();
-      let model = multiply(chain, rotationZ(sample.spin));
-      model = multiply(model, translation(0, sample.arm, 0));
-      model = multiply(model, rotationY(sample.flip));
-      model = multiply(model, translation(sample.wrist, 0, 0));
-      model = multiply(model, translation(-0.1, -0.1, 0));
-      this.addSquare(squares, model, sample, 0);
+    for (const sample of samples) {
+      this.addSquare(squares, modelFromChain(chain, sample), sample, 0);
 
       chain = multiply(chain, scaling(1, -1, 1));
       if (!this.shippedLook) this.addSquare(squares, modelFromChain(chain, sample), sample, 1);
@@ -222,6 +227,25 @@ export class MelloReconstruction {
       camera: this.shippedLook
         ? { fovDegrees: 60, distance: 4, flipY: true }
         : { fovDegrees: 30, distance: 10, flipY: false },
+    };
+  }
+
+  // The ring already contains both endpoints. Rendering never steps the script.
+  private sampleAt(index: number, fraction: number): MelloSample {
+    const current = this.history[this.historyIndex(index)] ?? blankSample();
+    if (fraction === 1) return current;
+    const previous = this.history[this.historyIndex(index - 1)] ?? blankSample();
+    if (fraction === 0) return previous;
+    return {
+      zoom: twixt(current.zoom, previous.zoom, fraction),
+      arm: twixt(current.arm, previous.arm, fraction),
+      wrist: twixt(current.wrist, previous.wrist, fraction),
+      twist: twixt(current.twist, previous.twist, fraction),
+      flip: foldTwixt(current.flip, previous.flip, fraction, 360),
+      spin: foldTwixt(current.spin, previous.spin, fraction, 360),
+      outline: previous.outline,
+      hue: foldTwixt(current.hue, previous.hue, fraction, 1),
+      lightness: foldTwixt(current.lightness, previous.lightness, fraction, 1),
     };
   }
 

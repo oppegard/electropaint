@@ -1,3 +1,4 @@
+import { IndyReconstruction, INDY_PROFILE, isIndySeed } from "./indy";
 import {
   CONTROL_DEFINITIONS,
   controlsForMode,
@@ -79,7 +80,7 @@ export interface ElectropaintStateSnapshot {
   values: Record<string, number | boolean>;
   history: HistorySample[];
   reconstructionProfile: ReconstructionProfile | null;
-  reconstruction: IamralphtStateSnapshot | MelloStateSnapshot | null;
+  reconstruction: IamralphtStateSnapshot | MelloStateSnapshot | ReturnType<IndyReconstruction["captureState"]> | null;
 }
 
 const emptySample = (): HistorySample => ({
@@ -175,7 +176,7 @@ export class ElectropaintEngine {
   private sliders = new Map<string, ModulatedSliderState>();
   private values = new Map<string, number | boolean>();
   private history: HistorySample[] = Array.from({ length: HISTORY_LENGTH }, emptySample);
-  private reconstruction: IamralphtReconstruction | MelloReconstruction | null = null;
+  private reconstruction: IamralphtReconstruction | MelloReconstruction | IndyReconstruction | null = null;
 
   constructor(mode: ElectropaintMode = "classic", compatibilityPolicy: CompatibilityPolicy = "corrected") {
     this.mode = mode;
@@ -368,7 +369,12 @@ export class ElectropaintEngine {
     return this.applyControlEvent({ controlId, value });
   }
 
-  setReconstruction(profile: ReconstructionProfile | undefined): void {
+  setReconstruction(profile: ReconstructionProfile | undefined, seed?: number): void {
+    if (profile === INDY_PROFILE) {
+      if (!isIndySeed(seed)) throw new Error("IRIX Indy requires a 32-bit seed.");
+      this.reconstruction = new IndyReconstruction(seed);
+      return;
+    }
     if (profile === IAMRALPHT_PROFILE) this.reconstruction = new IamralphtReconstruction();
     else if (profile === MELLO_PROFILE) this.reconstruction = new MelloReconstruction();
     else this.reconstruction = null;
@@ -376,14 +382,21 @@ export class ElectropaintEngine {
 
   get reconstructionProfile(): ReconstructionProfile | null {
     if (this.reconstruction instanceof IamralphtReconstruction) return IAMRALPHT_PROFILE;
+    if (this.reconstruction instanceof IndyReconstruction) return INDY_PROFILE;
     if (this.reconstruction instanceof MelloReconstruction) return MELLO_PROFILE;
     return null;
   }
 
+  private get mello(): MelloReconstruction | IndyReconstruction | null {
+    return this.reconstruction instanceof IamralphtReconstruction ? null : this.reconstruction;
+  }
+
+  get isMello(): boolean {
+    return this.mello !== null;
+  }
+
   toggle1994Look(): boolean | null {
-    return this.reconstruction instanceof MelloReconstruction
-      ? this.reconstruction.toggleShippedLook()
-      : null;
+    return this.mello?.toggleShippedLook() ?? null;
   }
 
   getControlValue(controlId: string): TimelineEventValue | undefined {
@@ -425,9 +438,9 @@ export class ElectropaintEngine {
     };
   }
 
-  renderData(): RenderData {
+  renderData(fraction = 1): RenderData {
     if (this.reconstruction) {
-      return this.reconstruction.renderData(this.mode, this.compatibilityPolicy, this.tick);
+      return this.reconstruction.renderData(this.mode, this.compatibilityPolicy, this.tick, fraction);
     }
     const squares: RenderSquare[] = [];
     const ribbons: RenderRibbonVertex[][] = [];
