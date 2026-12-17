@@ -14,27 +14,30 @@ static void test_clock(void) {
     const double rates[]={47.95,48,50,59.94,60,75,120,144,165,240};
     for (unsigned r=0;r<sizeof(rates)/sizeof(*rates);++r) {
         EPClock clock={0}; unsigned ticks=0, intermediates=0;
-        ep_clock_advance(&clock,0);
+        EPClockUpdate start=ep_clock_advance(&clock,0);
+        assert(start.steps==0 && start.fraction==0);
         for (unsigned i=1;i<rates[r]*10;++i) {
             EPClockUpdate u=ep_clock_advance(&clock,i/rates[r]);
             ticks+=u.steps; intermediates+=u.fraction>0.01f && u.fraction<0.99f;
             assert(u.fraction>=0 && u.fraction<1);
         }
         ticks+=ep_clock_advance(&clock,10).steps;
-        assert(ticks==600);
+        assert(ticks==360);
         if(rates[r]>=120) assert(intermediates>=590);
     }
     EPClock clock={0}; ep_clock_advance(&clock,0);
     double now=0; unsigned ticks=0;
-    for(int i=0;i<1200;++i) {
-        now+=1.0/(i<600 ? 120 : 144);
+    const int firstHalf=5*120, secondHalf=5*144;
+    for(int i=0;i<firstHalf+secondHalf;++i) {
+        now+=1.0/(i<firstHalf ? 120 : 144);
         ticks+=ep_clock_advance(&clock,now).steps;
     }
-    assert(ticks==(unsigned)floor(now*60+1e-8));
-    double phase=clock.remainder;
+    assert(ticks==360);
+    EPClockUpdate partial=ep_clock_advance(&clock,now+1.0/60);
+    assert(partial.steps==0 && fabsf(partial.fraction-0.6f)<1e-6f);
     ep_clock_pause(&clock);
-    assert(ep_clock_advance(&clock,now+100).steps==0);
-    assert(clock.remainder==phase);
+    EPClockUpdate resumed=ep_clock_advance(&clock,now+100);
+    assert(resumed.steps==0 && resumed.fraction==partial.fraction);
     assert(ep_clock_advance(&clock,now+99).steps==0);
     assert(ep_clock_advance(&clock,now+101).steps==8);
 }
@@ -84,8 +87,10 @@ int main(void) {
         assert(first->batchCount==second->batchCount);
         assert(memcmp(first->vertices,second->vertices,first->vertexCount*sizeof(EPVertex))==0);
         assert(memcmp(first->batches,second->batches,first->batchCount*sizeof(EPBatch))==0);
-        /* Forty visible squares: at most forty fills and forty outlines. */
-        assert(first->batchCount<=80);
+        assert(first->batchCount==40*2);
+        for(unsigned j=0;j<first->batchCount;j+=2) {
+            assert(!first->batches[j].lines && first->batches[j+1].lines);
+        }
         for(unsigned j=0;j<first->vertexCount;++j) {
             const EPVertex *v=&first->vertices[j];
             for(int k=0;k<4;++k) { assert(isfinite(v->position[k])); assert(isfinite(v->color[k])); }
