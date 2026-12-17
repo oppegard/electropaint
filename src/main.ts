@@ -4,9 +4,12 @@ import { ElectropaintEngine, TICK_RATE } from "./engine";
 import {
   iamralphtReconstructionForMode,
   indyReconstructionForMode,
+  jonLinReconstructionForMode,
   reconstructionForMode,
 } from "./reconstructed";
+import { JON_PROFILE } from "./jon-lin";
 import { INDY_PROFILE, indySeed } from "./indy";
+import { MELLO_PROFILE } from "./mello";
 import { ElectropaintRenderer } from "./renderer";
 import { advancePlayback, TimelinePlayback, TimelineRecorder, validateTimeline } from "./timeline";
 import type {
@@ -32,6 +35,7 @@ app.innerHTML = `
       <label for="session">Session</label>
       <select id="session">
         <option value="mello">IRIX Indy · mello</option>
+        <option value="jon-lin">Jon Lin · reconstructed</option>
         <option value="showcase">Source showcase</option>
         <option value="elektropaintjs">Elektropaint.js screensaver</option>
         <option value="opengl" hidden>1994 OpenGL · mello</option>
@@ -69,6 +73,7 @@ app.innerHTML = `
         <button type="button" id="continue">Continue</button>
         <button type="button" id="import">Import</button>
         <button type="button" id="export">Export</button>
+        <button type="button" id="pause-show" hidden>Pause</button>
         <div class="view-controls">
           <button type="button" id="mirrored" aria-keyshortcuts="M"><span id="strand-action">Quad Strands</span> <kbd>M</kbd></button>
           <button type="button" id="fullscreen">Full screen <kbd>F</kbd></button>
@@ -102,6 +107,7 @@ app.innerHTML = `
     <p>Panel Library / Electropaint Copyright © 1986 David A. Tristram.</p>
     <p>Electropaint™ is a Registered U.S. Trademark of Tristram Visual.</p>
     <p>IRIX Indy reconstructs the “mello” show from the IRIS GL demo. Press M to switch between one strand and four mirrored strands. Export saves the seed for replay.</p>
+    <p>Jon Lin · reconstructed follows <a href="https://youtu.be/StA81MNuqB8" rel="noreferrer" target="_blank">Jon Lin’s SGI Indy recording</a>. The control changes are estimates. Replay starts again with four strands.</p>
     <p>The source showcases are new reconstructions, not recovered SGI screensaver scripts.</p>
     <p>The Elektropaint.js session reconstructs Ralph Thomas's 2013 WebKit interpretation with deterministic random walks and native WebGL squares.</p>
     <p><a href="https://www.tristram.com/" rel="noreferrer">Tristram Visual</a></p>
@@ -131,8 +137,12 @@ const importFile = required<HTMLInputElement>("#import-file");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let engine = new ElectropaintEngine("iris-gt", "corrected");
-const seedParameter = new URLSearchParams(location.search).get("seed");
-let activeTimeline = indyReconstructionForMode("iris-gt", indySeed(seedParameter));
+const parameters = new URLSearchParams(location.search);
+const seedParameter = parameters.get("seed");
+const pauseShow = required<HTMLButtonElement>("#pause-show");
+let activeTimeline = parameters.get("session") === "jon-lin"
+  ? jonLinReconstructionForMode()
+  : indyReconstructionForMode("iris-gt", indySeed(seedParameter));
 let playback = new TimelinePlayback(activeTimeline);
 const recorder = new TimelineRecorder();
 let hasRecording = false;
@@ -452,9 +462,16 @@ function startTimeline(timeline: TimelineV1, message?: string): void {
   playback.start(engine);
   resetClock();
   motionPaused = reducedMotion;
-  playback.beforeStep(engine);
-  engine.step();
-  playback.afterStep(engine);
+  const jon = engine.reconstructionProfile === JON_PROFILE;
+  if (jon) recorder.stop();
+  pauseShow.hidden = !jon;
+  syncPause();
+  stage.classList.toggle("jon-lin", jon);
+  if (!jon) {
+    playback.beforeStep(engine);
+    engine.step();
+    playback.afterStep(engine);
+  }
   renderRevision += 1;
   modeSelect.value = engine.mode;
   policySelect.value = engine.compatibilityPolicy;
@@ -463,7 +480,7 @@ function startTimeline(timeline: TimelineV1, message?: string): void {
   const isProfile = isIamralpht || isMello;
   mirrorButton.hidden = !isMello;
   if (isMello) {
-    sessionSelect.value = timeline.metadata?.profile === INDY_PROFILE ? "mello" : "opengl";
+    sessionSelect.value = jon ? "jon-lin" : engine.reconstructionProfile === INDY_PROFILE ? "mello" : "opengl";
     syncMirrorButton();
   } else if (isIamralpht) {
     sessionSelect.value = "elektropaintjs";
@@ -478,6 +495,11 @@ function startTimeline(timeline: TimelineV1, message?: string): void {
   controlsRoot.inert = isProfile;
   controlsRoot.setAttribute("aria-disabled", String(isProfile));
   controlPanel.classList.toggle("session-locked", isProfile);
+  if (jon) {
+    setStatus(message ?? (reducedMotion ? "Reduced motion is enabled. Press Resume to start the show."
+      : "Jon Lin · reconstructed. Press M to switch strands. Replay returns to the opening."));
+    return;
+  }
   setStatus(message ?? (reducedMotion
     ? isMello
       ? "Reduced motion is enabled. The mello script is paused on its initial frame. Press M to switch looks."
@@ -493,11 +515,13 @@ function startTimeline(timeline: TimelineV1, message?: string): void {
 
 function selectedReconstruction(mode: ElectropaintMode): TimelineV1 {
   if (sessionSelect.value === "opengl") return { ...activeTimeline, mode };
-  const timeline = sessionSelect.value === "mello"
-    ? indyReconstructionForMode(mode, indySeed(seedParameter))
-    : sessionSelect.value === "elektropaintjs"
-      ? iamralphtReconstructionForMode(mode)
-      : structuredClone(reconstructionForMode(mode));
+  const timeline = sessionSelect.value === "jon-lin"
+    ? jonLinReconstructionForMode(mode)
+    : sessionSelect.value === "mello"
+      ? indyReconstructionForMode(mode, indySeed(seedParameter))
+      : sessionSelect.value === "elektropaintjs"
+        ? iamralphtReconstructionForMode(mode)
+        : structuredClone(reconstructionForMode(mode));
   timeline.compatibilityPolicy = policySelect.value as CompatibilityPolicy;
   return timeline;
 }
@@ -522,6 +546,8 @@ function releaseReconstructionForLiveControls(): boolean {
   engine.reset(modeSelect.value as ElectropaintMode, policySelect.value as CompatibilityPolicy);
   resetClock();
   mirrorButton.hidden = true;
+  pauseShow.hidden = true;
+  stage.classList.remove("jon-lin");
   sessionSelect.value = "custom";
   controlsRoot.inert = false;
   controlsRoot.setAttribute("aria-disabled", "false");
@@ -556,14 +582,18 @@ required<HTMLButtonElement>("#record-stop").addEventListener("click", () => {
   setStatus(hasRecording ? "Recording stopped and ready to export or replay." : "Recording stopped; no control events were captured.");
 });
 
-required<HTMLButtonElement>("#replay").addEventListener("click", () => {
-  const timeline = hasRecording
+function replayTimeline(): TimelineV1 {
+  return hasRecording && engine.reconstructionProfile !== JON_PROFILE
     ? recorder.timeline(engine.mode, engine.compatibilityPolicy)
     : activeTimeline;
+}
+
+required<HTMLButtonElement>("#replay").addEventListener("click", () => {
+  const timeline = replayTimeline();
   recorder.stop();
-  motionPaused = false;
   startTimeline(timeline, "Replaying TimelineV1 from its initial state.");
   motionPaused = false;
+  syncPause();
 });
 
 required<HTMLButtonElement>("#continue").addEventListener("click", () => {
@@ -593,16 +623,14 @@ importFile.addEventListener("change", async () => {
     }
     hasRecording = false;
     startTimeline(result.timeline, `Imported “${result.timeline.metadata?.title ?? file.name}”.`);
-    motionPaused = false;
+    if (engine.reconstructionProfile !== JON_PROFILE) motionPaused = false;
   } catch (error) {
     setStatus(`Import rejected: ${error instanceof Error ? error.message : String(error)}. The current session was not changed.`, "error");
   }
 });
 
 required<HTMLButtonElement>("#export").addEventListener("click", () => {
-  const timeline = hasRecording
-    ? recorder.timeline(engine.mode, engine.compatibilityPolicy)
-    : activeTimeline;
+  const timeline = replayTimeline();
   const blob = new Blob([`${JSON.stringify(timeline, null, 2)}\n`], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -613,12 +641,23 @@ required<HTMLButtonElement>("#export").addEventListener("click", () => {
   setStatus("Exported TimelineV1 JSON.");
 });
 
+function syncPause(): void {
+  pauseShow.textContent = motionPaused ? "Resume" : "Pause";
+}
+pauseShow.addEventListener("click", () => {
+  motionPaused = !motionPaused;
+  syncPause();
+  lastFrame = performance.now();
+  setStatus(motionPaused ? "Paused. Press Resume to continue." : "Playing Jon Lin · reconstructed.");
+});
+
 function syncMirrorButton(): void {
   const mirrored = engine.isMirrored;
   strandAction.textContent = mirrored ? "Single Strand" : "Quad Strands";
-  playbackLabel.textContent = engine.reconstructionProfile === INDY_PROFILE
-    ? `IRIX Indy · ${mirrored ? "four strands" : "one strand"}`
-    : `1994 default script · ${mirrored ? "restored" : "shipped"} look`;
+  const title = engine.reconstructionProfile === JON_PROFILE ? "Jon Lin" : "IRIX Indy";
+  playbackLabel.textContent = engine.reconstructionProfile === MELLO_PROFILE
+    ? `1994 default script · ${mirrored ? "restored" : "shipped"} look`
+    : `${title} · ${mirrored ? "four strands" : "one strand"}`;
 }
 
 function toggleMirrors(): void {
@@ -705,7 +744,7 @@ function frame(now: number): void {
   }
   const interpolate = running && mello;
   if (renderer.available && (interpolate || renderedTick !== engine.tick || renderedRevision !== renderRevision)) {
-    renderer.render(engine.renderData(interpolate ? fraction : 1));
+    renderer.render(engine.renderData(interpolate || engine.reconstructionProfile === JON_PROFILE ? fraction : undefined));
     renderedTick = engine.tick;
     renderedRevision = renderRevision;
   }
