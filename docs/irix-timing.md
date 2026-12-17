@@ -22,12 +22,12 @@ to approximate the first four minutes of the long Indy run.
 
 ## What the program does
 
-David A. Tristram wrote Electropaint. Two generations of code survive here.
+David A. Tristram wrote Electropaint. These sources document different versions.
 
 - The earlier [Panel Library source](../igl_0.1.8/src/panel/D.app/ep.c#L724-L755)
   adds the speed slider value to a phase on each pass through its main loop.
   It then [animates the sliders, draws and swaps buffers](../igl_0.1.8/src/panel/D.app/ep.c#L889-L908).
-- The Mac uses the OpenGL screensaver commonly called the 1994 version.
+- The earlier Mac port used the OpenGL screensaver often called the 1994 version.
   The [SGI demos timeline](https://sgi-demos.org/timeline/) describes that
   date as an estimate. Mark Laws (drvink) recovered the program from MIPS
   machine code with [EPANOS](https://github.com/drvink/epanos).
@@ -59,7 +59,7 @@ C version leaves to its host. Follow one frame through both sources.
 The workstation clock enters at **startup**. The [binary][seed] seeds
 `drand48` with zero, then replaces that seed with `time(NULL)`. IRIX
 [`time(2)`][time] returns whole seconds. The [portable C code](../macos/vendor/ep.c#L247-L252)
-keeps zero for tests. The [Mac adapter](../macos/EPAdapter.c#L57-L61) implements
+keeps zero for tests. The [preserved adapter](../macos/EPAdapter.c#L57-L61) implements
 the same [48-bit generator as SGI libc][random]. This clock selects the
 sequence of targets. It does not set the pace.
 
@@ -94,6 +94,51 @@ step 354 to 17,398, with a median similarity of 0.975. The
 [last sample](https://youtu.be/tf5xnR_Qj6Y?t=482) falls more than eight
 minutes into the video. This is strong evidence for both the generator
 and the animation model. Color response and line coverage still differ.
+
+## Checking both ports
+
+The [Mac engine](../macos/EPIndy.c) and [web engine](../src/indy.ts)
+implement the same IRIS GL show. Each new view starts from the clock in
+whole seconds. For a repeatable run, use the [Mac preview command](../macos/README.md#replay-a-recording)
+or append `?seed=747693121` to the web address. Web exports store the
+seed in `metadata.seed` and the profile name `irix-indy` in `metadata.profile`.
+A saved OpenGL profile still selects the [OpenGL reconstruction](../src/mello.ts).
+
+Both engines start with hue 1.01, lightness 0.5 and a twist of 60°.
+The flip and spin schedules run before the nine controls choose targets.
+An unclamped duration consumes a second random draw. Changing that order
+changes every later target. Both ports round the control state to single
+precision and truncate the rotations to tenths of a degree. Each step
+uses the previous square’s pose with the updated wheel and outline flag.
+For runs past 2²⁴ steps, the ports keep phase deadlines in double precision
+so the schedule can still distinguish consecutive steps.
+The renderer draws up to 40 squares, newest first.
+
+The [shared test data](../tests/fixtures/indy.csv) comes from a separate
+C++ replay based on the [IRIS GL animation][controls] and [drawing][drawing]
+specifications. Each row gives the seed, zero-based step, square age
+(0 is newest), projected x and y for two opposite corners at 888 × 720,
+three 8-bit RGB channels and an outline flag. Both test suites check 34
+rows across the two launches. The final row checks step 17,516.
+
+We also captured the built saver through Metal and the web app through
+Chrome WebGL2. We compared these steps of the long run with their matching
+video frames. Both lists start at zero.
+
+| Animation step | Video frame |
+| --- | --- |
+| 0, 8, 39, 127 | 738, 752, 804, 953 |
+| 354, 712, 3,243, 6,838 | 1,338, 1,937, 6,137, 12,137 |
+| 10,177, 13,974, 17,398, 17,516 | 17,537, 23,538, 28,938, 29,134 |
+
+For each comparison, crop the recording to its central 888 × 720 pixels.
+Use an 888 × 720 viewport for each port. Pad each image with four black
+pixels on each side, average each 16 × 16 block and compare the resulting
+56 × 45 RGB arrays by cosine similarity. A score of 1 means the arrays
+are proportional. The lowest score between the two ports was 0.9989.
+The median against the recording was 0.971 for Metal and 0.971 for WebGL.
+This check compares patterns at matching steps. The ports fit the viewport
+without reproducing capture distortion, hardware dithering or video encoding.
 
 ## How often the display refreshed
 
@@ -146,22 +191,21 @@ a fixed 36 Hz replay gradually falls behind the recording.
 
 ## Why the preset uses 36 steps per second
 
-The [`mello` script](../macos/vendor/ep.c#L91) keeps 40 squares visible.
+The IRIS GL `mello` show keeps 40 squares visible after startup.
 Replacing all 40 takes about **1.11 seconds at 36 steps per second** and
 **0.67 seconds at 60**. The earlier 60 Hz choice was a reasonable playback
 rate for a machine that could complete a step on each 60 Hz refresh.
 It makes this particular trail turn over about 67% faster than at 36 Hz.
 
 The [Mac clock](../macos/EPClock.h) advances the script from elapsed time.
-The [renderer](../macos/ElectropaintView.m#L209-L218) can draw intermediate
+The [renderer](../macos/ElectropaintView.m) can draw intermediate
 poses between those steps without consuming random numbers. This lets a
 fast display show smoother motion while the trail lasts the same time.
 
 The [default web session](../src/reconstructed.ts) uses the same rate.
-Its [TypeScript renderer](../src/mello.ts) interpolates the two most recent
-poses in either camera mode. The browser uses a repeatable seed. The Mac
-[uses the launch time](../macos/ElectropaintView.m#L47). Matching their
-playback speed does not guarantee identical patterns.
+Its [renderer](../src/indy.ts) interpolates the same steps. Pressing
+`M` to mirror the strand leaves the sequence unchanged. The display can
+show intermediate poses while the simulation retains the same pace.
 
 [callbacks]: https://github.com/drvink/epanos/blob/826beaba42e6304368f5cc926e49d794b8a6a311/notes/ep_new.asm#L2969-L2987
 [display]: https://github.com/drvink/epanos/blob/826beaba42e6304368f5cc926e49d794b8a6a311/notes/ep_new.asm#L2673-L2719

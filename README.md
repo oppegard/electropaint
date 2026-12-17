@@ -5,7 +5,7 @@ mid-1980s to early 1990s, when demos put real-time graphics horsepower on
 display. Created by **David A. Tristram** as an IRIX screensaver, it turns
 repeating squares into hypnotic waves of color and motion.
 
-[![Electropaint's 1994 default script animated at 30 fps](docs/assets/electropaint.webp)](https://oppegard.github.io/electropaint/)
+[![IRIX Indy in the Mac preview at 30 fps, seed 747693121](docs/assets/electropaint.webp)](https://oppegard.github.io/electropaint/)
 
 [**Run the live demo →**](https://oppegard.github.io/electropaint/)
 
@@ -53,20 +53,32 @@ browser, not merely reproduce a similar animation. The port therefore aims to:
 - provide versioned JSON recording and replay with stable control IDs; and
 - remain a backend-free build that can be hosted on any static file host.
 
-The default session is a deterministic reconstruction of the famous “mello”
-script in [Electropaint 1994 (OpenGL,
-decompiled)](https://sgi-demos.org/sgi-demos/demos/ep-1994-ogl-decomp/web/).
-Like the Mac screensaver and preview, it runs at **36 steps per second**
-and draws intermediate poses at the display refresh rate. Both looks keep
-the same pace. Live controls and other sessions run at 60 steps per second.
-New `mello` timelines save the 36 Hz rate. Older files retain their saved
-60 Hz rate when imported.
+## IRIX Indy
 
-The script uses smooth HLS color, randomized actuator timing and a
-128-shape transform history. Press `M` to switch between the shipped 1994
-camera/single-wing appearance and its restored OpenGL camera/four mirrored
-wings. As in the decompiled demo, this changes only the presentation; the
-script continues uninterrupted.
+The Mac screensaver, preview app and default web session reconstruct
+David Tristram’s IRIS GL `mello` show. A red square with a cyan outline
+grows into a trail of 40 squares. The script varies the motion, color and
+outlines. Both platforms advance **36 steps per second** and draw smooth
+intermediate poses at the display refresh rate.
+
+Each launch uses the current time in whole seconds as its seed. To replay
+[hirudov’s Indy recording](https://youtu.be/tf5xnR_Qj6Y), open the
+[short run](https://oppegard.github.io/electropaint/?seed=747693110) or
+[long run](https://oppegard.github.io/electropaint/?seed=747693121).
+For a local build, append `?seed=747693121` to the web address.
+The [Mac guide](macos/README.md#replay-a-recording) explains how to use
+the same seed in the preview. The recording speeds up later, so compare
+the order of patterns at matching steps.
+
+### Web playback
+
+- Press `M` to switch between one strand and four mirrored strands.
+  The script continues from the same step.
+- **Export** saves the `irix-indy` profile, seed and rate in a TimelineV1
+  file. **Replay** and **Import** start the same sequence again.
+- Older `ep-1994-ogl-decomp` files retain the OpenGL animation, its two
+  camera modes and the saved rate of 36 or 60 Hz.
+- Live controls and other sessions run at 60 steps per second.
 
 The other bundled autoplay sequences are clearly labeled reconstructions. A
 `source` compatibility mode preserves known source behavior, while `corrected`
@@ -94,7 +106,11 @@ the numeric tests.
 Thanks also to the [sgi-demos/igl](https://github.com/sgi-demos/igl) archive for
 pointing the way to the surviving IGL material.
 
-The 1994 default-script session is based on the decompiled source maintained by
+The Indy reconstruction draws on [Michael Stromberg’s IRIX 5.3 traces](https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/ground-truth.md)
+and hirudov’s recording of IRIX 6.2. The [timing and replay notes](docs/irix-timing.md#replaying-the-two-launches)
+explain the evidence and how we recovered both seeds.
+
+Playback of older OpenGL files uses the decompiled source maintained by
 the [sgi-demos project](https://github.com/sgi-demos/sgi-demos/tree/main/demos/ep-1994-ogl-decomp),
 with credit to drvink for the decompilation.
 
@@ -110,7 +126,7 @@ material remains subject to its original notices and
 
 ## Development
 
-The native macOS screensaver runs the preserved 1994 C default script with
+The native macOS screensaver runs the same IRIX Indy show with
 Metal rendering and no settings. See [build and installation instructions](macos/README.md).
 
 ```sh

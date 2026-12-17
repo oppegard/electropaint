@@ -1,7 +1,8 @@
 # Electropaint for macOS
 
-A native ScreenSaver bundle running David Tristram's 1994 “mello” default
-script, rendered through Metal. It starts immediately and has no settings.
+The IRIX Indy preset reconstructs David Tristram’s IRIS GL “mello” show
+in a native ScreenSaver bundle. The saver uses Metal, starts immediately
+and has no settings.
 Requires macOS 11 or later and a Metal-capable Mac. Both Apple Silicon and
 Intel slices are built; Intel execution still needs testing on Intel hardware.
 
@@ -48,6 +49,20 @@ The screensaver pauses on stop and resumes on start. Each view owns its
 animation state; there is no customization sheet, alternate session, or key
 binding to change the animation.
 
+## Replay a recording
+
+The screensaver and preview seed each new view from the current time in
+whole seconds. To replay the long run from [hirudov’s Indy recording](https://youtu.be/tf5xnR_Qj6Y?t=12),
+build the app, then run this command from the repository root.
+
+```sh
+ELECTROPAINT_SEED=747693121 'macos/build/Electropaint Preview.app/Contents/MacOS/Electropaint'
+```
+
+Use `747693110` for the short run. The preview accepts decimal seeds from
+0 through 4294967295. The full-screen saver always uses the clock. On the
+web, append `?seed=747693121` to the page address to see the same patterns.
+
 ## Display refresh and playback speed
 
 Drawing follows the display through `CAMetalDisplayLink` on macOS 14 and
@@ -69,44 +84,37 @@ Pause and resume preserve the fractional position within the step.
 After a long stall, the clock processes at most eight steps (about 222 ms)
 and discards the remaining delay.
 
-Canonical drawing endpoints retain the existing source-oracle equivalence.
-Intermediate images are source-based interpolations, not historical frames
-that existed in the 1994 demo. The operating system controls actual callback
-frequency and may reduce it for power or visibility. Timing tests cover
+Intermediate poses smooth the motion between reconstructed IRIS GL steps.
+The operating system controls actual callback frequency and may reduce it for power or visibility. Timing tests cover
 47.95, 48, 50, 59.94, 60, 75, 120, 144, 165 and 240 Hz; physical high-refresh
 presentation and macOS 11–13 runtime behavior still need hardware validation.
-Unlocked-session tests on 2026-10-01 verified continuous drawing and resumed
-callbacks on a 60 Hz built-in display. The PR artifact measured approximately
-59.23 Hz callback cadence over three seconds; the user confirmed smooth
-motion, correct resizing and Command-Q behavior.
+Tests of the previous OpenGL reconstruction on 2026-10-01 verified continuous
+drawing and resumed callbacks on a 60 Hz built-in display. The new IRIS GL
+show still needs those checks in an unlocked session.
 
 ## Source fidelity
 
-The authority is the typed ElectroPortis decompilation, pinned to
-[`8a8d165f28dc267491fd0bac0d2c5fae54e8587c`](https://github.com/bslabs/electroportis/tree/8a8d165f28dc267491fd0bac0d2c5fae54e8587c).
-`vendor/ep.c` and `vendor/ep.h` are byte-for-byte upstream files. The default
-script is embedded in that C file; this build executes its original parser,
-actuator code, history, HLS conversion, and drawing sequence directly.
+[EPIndy.c](EPIndy.c) reconstructs the show from [Michael Stromberg’s
+IRIX 5.3 traces](https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/ground-truth.md)
+and the two launches in the IRIX 6.2 recording. Each view owns its 48-bit
+generator, controls, angles and 128 history slots. The first red square
+has a cyan outline. The trail grows to 40 squares. The script controls
+when the complementary outlines appear.
 
-`EPAdapter.c` intercepts the graphics interface and emits Metal vertices.
-It swaps every mutable engine global under a mutex to isolate the original
-heap graph per view, frees that graph on destruction, and supplies a per-view
-48-bit random generator equivalent to `srand48`/`drand48`. Production seeds
-use time, as upstream does; tests use zero, as upstream's `TEST` build does.
-The native graphics shim and empty platform header replace upstream's
-OpenGL-dependent headers. No changes to the preserved engine are required.
+The camera uses a 30° vertical field of view at distance 10. The square
+scale is 1.2. At each step, rotations use tenths of a degree. Metal draws
+the newest square first and uses one physical pixel for outlines. Edge
+coverage and display color can differ from the recording. See the
+[comparison with the capture](../docs/irix-timing.md#checking-both-ports).
 
-The Mac preserves the original 300-degree GLU projection (an inverted
-60-degree view at distance four). It discards zero-size mirror copies
-before submitting Metal lines. Depth testing, culling, blending and
-antialiasing remain disabled. The adapter converts OpenGL clip depth to
-Metal's range and triangulates fills. Outlines use native lines one
-physical pixel wide. Rasterization edge coverage can differ from
-historical OpenGL hardware.
+### Preserved OpenGL reference
 
-The shipped one-wing presentation differs from the restored four-wing mode
-offered by the [sgi-demos reference](https://github.com/sgi-demos/sgi-demos/tree/main/demos/ep-1994-ogl-decomp).
-This screensaver preserves the shipped presentation.
+The earlier Mac port ran the OpenGL version recovered by Mark Laws and
+adapted by Brendan Shanks. The files `vendor/ep.c` and `vendor/ep.h`
+remain byte-for-byte copies of [ElectroPortis at 8a8d165](https://github.com/bslabs/electroportis/tree/8a8d165f28dc267491fd0bac0d2c5fae54e8587c).
+The local reference tests still exercise that version through
+[EPAdapter.c](EPAdapter.c). The saver and preview now link `EPIndy.c`.
+Neither bundle links OpenGL.
 
 Preserved SHA-256 values:
 
@@ -127,7 +135,12 @@ npm test
 npm run build
 ```
 
-The engine test uses AddressSanitizer and UndefinedBehaviorSanitizer over
+The Indy tests check projected corners, colors and outlines against the
+[same replay samples](../tests/fixtures/indy.csv) as the web tests. They
+also check resizing, interpolation and isolated views. Both native engine
+test suites use AddressSanitizer and UndefinedBehaviorSanitizer.
+
+The preserved OpenGL adapter test covers
 12,000 canonical frames and another 12,000 interpolated frame pairs. It checks
 exact endpoints, finite intermediate geometry, simulation/RNG purity,
 interleaved views, resizing and repeated allocation/destruction. Synthetic

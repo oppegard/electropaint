@@ -165,7 +165,7 @@ jobs:
         run: |
           short_sha=${SOURCE_SHA:0:7}
           cat > release-notes.md <<EOF
-          Native macOS Electropaint running the original 1994 default script, with no customization.
+          Native macOS Electropaint with the IRIX Indy preset. It reconstructs the IRIS GL mello show at 36 steps per second.
 
           Universal Apple Silicon and Intel bundles for macOS 11 or later.
           Download and extract electropaint-macos-latest-$short_sha.zip.
