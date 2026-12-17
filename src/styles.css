@@ -150,6 +150,9 @@ select {
 }
 
 .transport button { flex: 1 0 auto; font: 0.68rem ui-monospace, "SFMono-Regular", Menlo, monospace; text-transform: uppercase; }
+.view-controls { display: flex; flex: 1 0 auto; gap: 0.45rem; }
+.view-controls button { white-space: nowrap; }
+#mirrored { width: 8.25rem; }
 kbd { color: var(--acid); font: 0.65rem ui-monospace, "SFMono-Regular", Menlo, monospace; }
 
 .session-status {

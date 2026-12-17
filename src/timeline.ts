@@ -234,7 +234,9 @@ export class TimelinePlayback {
       this.active = false;
       return;
     }
+    const mirrored = engine.isMirrored;
     this.start(engine);
+    if (mirrored) engine.toggle1994Look();
     const start = this.timeline.loop.startTick;
     while (engine.tick < start) {
       this.beforeStep(engine);

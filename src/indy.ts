@@ -39,7 +39,7 @@ interface Pose {
 }
 
 const angle = (degrees: number) => Math.trunc(degrees * 10) / 10;
-const mirrors = [scaling(1, 1, 1), scaling(1, -1, 1), scaling(-1, -1, 1), scaling(-1, 1, 1)];
+const mirrors = [scaling(1, 1, 1), scaling(1, -1, 1), scaling(-1, 1, 1), scaling(-1, -1, 1)];
 
 export class IndyReconstruction {
   // IRIS GL consumes random draws in this order. Preserve each float store.
@@ -128,6 +128,10 @@ export class IndyReconstruction {
     this.steps++;
   }
 
+  get shippedLook(): boolean {
+    return this.single;
+  }
+
   toggleShippedLook(): boolean {
     this.single = !this.single;
     return this.single;
@@ -180,7 +184,7 @@ export class IndyReconstruction {
         });
         if (this.single) break;
       }
-      turn += p.twist;
+      turn += p.twist + (this.single ? 0 : 180);
       z += 0.06;
     }
     return {

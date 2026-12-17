@@ -41,6 +41,10 @@ The screensaver pauses on stop and resumes on start. Each view owns its
 animation state; there is no customization sheet, alternate session, or key
 binding to change the animation.
 
+Each new screensaver view has a 50% chance of showing one strand and a
+50% chance of showing four mirrored strands. Resizing, pausing and resuming
+keep that choice. All four strands share one animation and one clock.
+
 ## Replay a recording
 
 To replay [the long run at 0:12 in hirudov’s Indy video](https://youtu.be/tf5xnR_Qj6Y?t=12),
@@ -48,17 +52,31 @@ build the app and run this command from the repository root. For a
 side-by-side comparison, start the preview when the first red square appears.
 
 ```sh
-open -n --env ELECTROPAINT_SEED=747693121 'macos/build/Electropaint Preview.app'
+open -n 'macos/build/Electropaint Preview.app' --args --seed 747693121
 ```
 
-The `-n` flag opens a new instance even if Preview is already running.
-The seed applies only to that instance. If you downloaded the ZIP, run
-the command from the extracted folder and omit `macos/build/`.
+The standalone preview starts with one strand, as in the video. To see
+the same sequence with four mirrored strands, add `-q`.
+
+```sh
+open -n 'macos/build/Electropaint Preview.app' --args -q --seed 747693121
+```
+
+Use `--args -q` alone for four strands with a fresh time seed. The `-n`
+flag opens a new instance even if Preview is already running. If you
+downloaded the ZIP, run these commands from the extracted folder and
+omit `macos/build/`.
 
 Use `747693110` for [the short run at 0:01](https://youtu.be/tf5xnR_Qj6Y?t=1).
-The preview accepts decimal seeds from 0 through 4294967295. By default,
-the preview and screensaver use the current time in whole seconds. On the
-web, append `?seed=747693121` to the page address to see the same patterns.
+The preview accepts decimal seeds from 0 through 4294967295. An invalid
+`--seed` argument stops startup. The preview uses `--seed` first, then a
+valid `ELECTROPAINT_SEED` environment variable. Otherwise it uses the
+current time in whole seconds, as the screensaver does.
+
+The [original IRIS GL options](../docs/irix-timing.md#original-iris-gl-command-line-options)
+included `-q`. We added `--seed` to make replays easier. On the web,
+append `?seed=747693121` to the page address and press `M` to switch
+between one and four strands.
 
 ## Display refresh and playback speed
 

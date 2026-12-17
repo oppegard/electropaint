@@ -20,7 +20,12 @@ typedef struct {
     bool outline;
 } Pose;
 
+_Static_assert(Trail * EPQuad * 14 * sizeof(EPVertex) <= sizeof(((EPFrame *)0)->vertices) &&
+               Trail * EPQuad * 2 * sizeof(EPBatch) <= sizeof(((EPFrame *)0)->batches),
+               "Four outlined strands must fit in EPFrame");
+
 struct EPIndy {
+    EPStrands strands;
     uint64_t random, steps;
     Control controls[ControlCount];
     Phase flipPhase, spinPhase;
@@ -29,10 +34,12 @@ struct EPIndy {
     EPFrame frame;
 };
 
-EPIndy *ep_indy_create(uint32_t seed) {
+EPIndy *ep_indy_create(EPIndyOptions options) {
+    if (options.strands != EPSingle && options.strands != EPQuad) return NULL;
     EPIndy *show = calloc(1, sizeof *show);
     if (!show) return NULL;
-    show->random = ((uint64_t)seed << 16) | 0x330e;
+    show->strands = options.strands;
+    show->random = ((uint64_t)options.seed << 16) | 0x330e;
     show->flipPhase.deadline = show->spinPhase.deadline = 1;
     Control *c = show->controls;
     c[Outline] = (Control){.2f, 1, 5000, 1};
@@ -139,10 +146,13 @@ static float channel(double hue, double light) {
     return light + chroma * (ramp - .5);
 }
 
-static void drawSquare(EPFrame *frame, Pose p, double turn, double z,
+static void drawSquare(EPFrame *frame, Pose p, unsigned copy, double turn, double z,
                        double sw, double cw, double aspect, double radius) {
     const double focal = 1 / tan(M_PI / 12);
-    double spin = (turn + p.spin) * M_PI / 180, flip = p.flip * M_PI / 180;
+    double spin = p.spin * M_PI / 180, flip = p.flip * M_PI / 180;
+    double ct = cos(turn * M_PI / 180), st = sin(turn * M_PI / 180);
+    // IRIS GL reflects each square in strand coordinates, before the chain twist.
+    double sx = copy & 2 ? -1 : 1, sy = copy & 1 ? -1 : 1;
     double s = sin(spin), c = cos(spin);
     float r = channel(p.hue * 6, p.light), g = channel(p.hue * 6 + 4, p.light);
     float b = channel(p.hue * 6 + 2, p.light);
@@ -150,7 +160,9 @@ static void drawSquare(EPFrame *frame, Pose p, double turn, double z,
     for (int i = 0; i < 4; ++i) {
         double w = p.wrist + (i == 1 || i == 2 ? radius : -radius);
         double u = w * cos(flip), v = p.arm + (i >= 2 ? radius : -radius);
-        double x = u * c - v * s, y = v * c + u * s, q = z - w * sin(flip);
+        double localX = sx * (u * c - v * s), localY = sy * (v * c + u * s);
+        double x = localX * ct - localY * st, y = localY * ct + localX * st;
+        double q = z - w * sin(flip);
         double depth = 10 - y * sw - q * cw;
         corners[i] = (EPVertex){
             {x * focal / aspect, (y * cw - q * sw) * focal,
@@ -183,9 +195,11 @@ const EPFrame *ep_indy_render(EPIndy *show, int width, int height, float fractio
         bool born = growing && age == count - 1;
         if (born && !t) break;
         Pose p = sample(show, age, t);
-        drawSquare(frame, p, turn, z, sin(wheel), cos(wheel),
-                   (double)width / height, .12 * (born ? t : 1));
-        turn += p.twist;
+        for (unsigned copy = 0; copy < show->strands; ++copy) {
+            drawSquare(frame, p, copy, turn, z, sin(wheel), cos(wheel),
+                       (double)width / height, .12 * (born ? t : 1));
+        }
+        turn += p.twist + (show->strands == EPQuad ? 180 : 0);
         z += .06;
     }
     return frame;

@@ -4,6 +4,7 @@ import { INDY_PROFILE, indySeed } from "../src/indy";
 import { transformPoint } from "../src/math";
 import { indyReconstructionForMode } from "../src/reconstructed";
 import { runTimeline, TimelinePlayback, validateTimeline } from "../src/timeline";
+import quadReference from "./fixtures/indy-quad.csv?raw";
 import reference from "./fixtures/indy.csv?raw";
 
 function show(seed: number, steps: number) {
@@ -11,20 +12,26 @@ function show(seed: number, steps: number) {
 }
 
 describe("IRIX Indy", () => {
-  it("matches the independent replay for both launches through step 17,516", () => {
+  it.each([
+    { strands: 1, data: reference, steps: 17517 },
+    { strands: 4, data: quadReference, steps: 355 },
+  ])("matches the independent replay for $strands strand(s)", ({ strands, data, steps }) => {
     let engine = new ElectropaintEngine();
     let lastSeed;
-    for (const row of reference.trim().split("\n")) {
-      const [seed, step, age, x, y, x2, y2, r, g, b, outline] = row.split(",").map(Number);
-      if (seed === undefined || step === undefined || age === undefined || x === undefined || y === undefined
+    for (const row of data.trim().split("\n")) {
+      const [seed, step, index, x, y, x2, y2, r, g, b, outline] = row.split(",").map(Number);
+      if (seed === undefined || step === undefined || index === undefined || x === undefined || y === undefined
         || x2 === undefined || y2 === undefined) throw new Error("Incomplete Indy reference row");
-      if (lastSeed !== seed) engine = show(seed, 0);
+      if (lastSeed !== seed) {
+        engine = show(seed, 0);
+        if (strands === 4) engine.toggle1994Look();
+      }
       lastSeed = seed;
       while (engine.tick <= step) engine.step();
       const { squares, camera } = engine.renderData();
       expect(camera).toEqual({ fovDegrees: 30, distance: 10, flipY: false });
-      expect(squares).toHaveLength(Math.min(40, step + 1));
-      const square = squares[age]!;
+      expect(squares).toHaveLength(strands * Math.min(40, step + 1));
+      const square = squares[index]!;
       const { fillColor, outlineColor } = square;
       expect([fillColor.r, fillColor.g, fillColor.b].map(v => Math.round(v * 255))).toEqual([r, g, b]);
       expect(square.outline).toBe(Boolean(outline));
@@ -38,7 +45,7 @@ describe("IRIX Indy", () => {
       corner(0, x, y);
       corner(0.2, x2, y2);
     }
-    expect(engine.tick).toBe(17517);
+    expect(engine.tick).toBe(steps);
   });
 
   it("interpolates without advancing the show or changing another view", () => {
@@ -54,6 +61,24 @@ describe("IRIX Indy", () => {
     b.step();
     a.toggle1994Look();
     expect(a.renderData()).toEqual(b.renderData());
+  });
+
+  it("keeps the selected view across automatic loops and resets it on replay", () => {
+    const timeline = indyReconstructionForMode("iris-gt", 0);
+    timeline.loop = { enabled: true, startTick: 1, endTick: 2 };
+    const playback = new TimelinePlayback(timeline);
+    const engine = new ElectropaintEngine();
+    playback.start(engine);
+    expect(engine.isMirrored).toBe(false);
+    engine.toggle1994Look();
+    engine.step();
+    engine.step();
+    playback.afterStep(engine);
+    expect(engine.tick).toBe(1);
+    expect(engine.isMirrored).toBe(true);
+    expect(engine.renderData().squares).toHaveLength(4);
+    playback.start(engine);
+    expect(engine.isMirrored).toBe(false);
   });
 
   it("takes whole seconds unless a valid decimal seed is supplied", () => {

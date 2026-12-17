@@ -7,7 +7,6 @@ import {
   reconstructionForMode,
 } from "./reconstructed";
 import { INDY_PROFILE, indySeed } from "./indy";
-import { MELLO_PROFILE } from "./mello";
 import { ElectropaintRenderer } from "./renderer";
 import { advancePlayback, TimelinePlayback, TimelineRecorder, validateTimeline } from "./timeline";
 import type {
@@ -70,7 +69,10 @@ app.innerHTML = `
         <button type="button" id="continue">Continue</button>
         <button type="button" id="import">Import</button>
         <button type="button" id="export">Export</button>
-        <button type="button" id="fullscreen">Full screen <kbd>F</kbd></button>
+        <div class="view-controls">
+          <button type="button" id="mirrored" aria-keyshortcuts="M"><span id="strand-action">Quad Strands</span> <kbd>M</kbd></button>
+          <button type="button" id="fullscreen">Full screen <kbd>F</kbd></button>
+        </div>
         <input id="import-file" type="file" accept="application/json,.json" hidden />
       </div>
       <p class="session-status" id="session-status" role="status"></p>
@@ -114,6 +116,8 @@ function required<T extends Element>(selector: string): T {
 
 const canvas = required<HTMLCanvasElement>("#electropaint");
 const stage = required<HTMLElement>("#stage");
+const mirrorButton = required<HTMLButtonElement>("#mirrored");
+const strandAction = required<HTMLElement>("#strand-action");
 const controlPanel = required<HTMLElement>("#control-panel");
 const controlsRoot = required<HTMLElement>("#controls");
 const sessionSelect = required<HTMLSelectElement>("#session");
@@ -457,12 +461,10 @@ function startTimeline(timeline: TimelineV1, message?: string): void {
   const isIamralpht = timeline.metadata?.profile === "iamralpht-elektropaintjs";
   const isMello = engine.isMello;
   const isProfile = isIamralpht || isMello;
-  if (timeline.metadata?.profile === INDY_PROFILE) {
-    sessionSelect.value = "mello";
-    playbackLabel.textContent = "IRIX Indy · one strand";
-  } else if (timeline.metadata?.profile === MELLO_PROFILE) {
-    sessionSelect.value = "opengl";
-    playbackLabel.textContent = "1994 default script · shipped look";
+  mirrorButton.hidden = !isMello;
+  if (isMello) {
+    sessionSelect.value = timeline.metadata?.profile === INDY_PROFILE ? "mello" : "opengl";
+    syncMirrorButton();
   } else if (isIamralpht) {
     sessionSelect.value = "elektropaintjs";
     playbackLabel.textContent = "Elektropaint.js reconstruction";
@@ -519,6 +521,7 @@ function releaseReconstructionForLiveControls(): boolean {
   playback.continueLive();
   engine.reset(modeSelect.value as ElectropaintMode, policySelect.value as CompatibilityPolicy);
   resetClock();
+  mirrorButton.hidden = true;
   sessionSelect.value = "custom";
   controlsRoot.inert = false;
   controlsRoot.setAttribute("aria-disabled", "false");
@@ -610,6 +613,24 @@ required<HTMLButtonElement>("#export").addEventListener("click", () => {
   setStatus("Exported TimelineV1 JSON.");
 });
 
+function syncMirrorButton(): void {
+  const mirrored = engine.isMirrored;
+  strandAction.textContent = mirrored ? "Single Strand" : "Quad Strands";
+  playbackLabel.textContent = engine.reconstructionProfile === INDY_PROFILE
+    ? `IRIX Indy · ${mirrored ? "four strands" : "one strand"}`
+    : `1994 default script · ${mirrored ? "restored" : "shipped"} look`;
+}
+
+function toggleMirrors(): void {
+  engine.toggle1994Look();
+  syncMirrorButton();
+  renderRevision += 1;
+  setStatus(engine.isMirrored
+    ? "Showing four mirrored strands. The script continues uninterrupted."
+    : "Showing one strand. The script continues uninterrupted.");
+}
+
+mirrorButton.addEventListener("click", toggleMirrors);
 required<HTMLButtonElement>("#fullscreen").addEventListener("click", () => {
   if (document.fullscreenElement) void document.exitFullscreen();
   else void stage.requestFullscreen();
@@ -633,16 +654,9 @@ document.addEventListener("keydown", (event) => {
     else void stage.requestFullscreen();
     return;
   }
-  if (event.key.toLowerCase() === "m" && engine.isMello) {
+  if (event.key.toLowerCase() === "m" && engine.isMello && !event.metaKey && !event.altKey && !event.ctrlKey) {
     event.preventDefault();
-    const shippedLook = engine.toggle1994Look();
-    renderRevision += 1;
-    playbackLabel.textContent = engine.reconstructionProfile === INDY_PROFILE
-      ? `IRIX Indy · ${shippedLook ? "one strand" : "four strands"}`
-      : `1994 default script · ${shippedLook ? "shipped" : "restored"} look`;
-    setStatus(shippedLook
-      ? "Showing one strand. The script continues uninterrupted."
-      : "Showing four mirrored strands. The script continues uninterrupted.");
+    if (!event.repeat) toggleMirrors();
     return;
   }
   if (engine.reconstructionProfile) return;

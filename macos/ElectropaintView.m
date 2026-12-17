@@ -1,5 +1,4 @@
 #import "ElectropaintView.h"
-#import "EPIndy.h"
 #import "EPClock.h"
 #import <CoreVideo/CoreVideo.h>
 #import <QuartzCore/CAMetalDisplayLink.h>
@@ -41,16 +40,18 @@
 }
 
 - (instancetype)initWithFrame:(NSRect)frame isPreview:(BOOL)preview {
+    EPIndyOptions options = {
+        .seed = (uint32_t)time(NULL),
+        .strands = arc4random_uniform(2) ? EPQuad : EPSingle,
+    };
+    return [self initWithFrame:frame isPreview:preview options:options];
+}
+
+- (instancetype)initWithFrame:(NSRect)frame isPreview:(BOOL)preview options:(EPIndyOptions)options {
     self = [super initWithFrame:frame isPreview:preview];
     if (!self) return nil;
     self.animationTimeInterval = 1.0 / 60.0;
-    uint32_t seed = (uint32_t)time(NULL);
-    const char *override = preview ? getenv("ELECTROPAINT_SEED") : NULL;
-    if (override && *override && strspn(override, "0123456789") == strlen(override)) {
-        unsigned long value = strtoul(override, NULL, 10);
-        if (value <= UINT32_MAX) seed = (uint32_t)value;
-    }
-    _engine = ep_indy_create(seed);
+    _engine = ep_indy_create(options);
     _device = MTLCreateSystemDefaultDevice();
     if (!_engine || !_device) return nil;
     _queue = [_device newCommandQueue];

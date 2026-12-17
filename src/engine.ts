@@ -395,6 +395,10 @@ export class ElectropaintEngine {
     return this.mello !== null;
   }
 
+  get isMirrored(): boolean {
+    return this.mello?.shippedLook === false;
+  }
+
   toggle1994Look(): boolean | null {
     return this.mello?.toggleShippedLook() ?? null;
   }
