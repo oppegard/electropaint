@@ -1,16 +1,8 @@
-# Electropaint for macOS
+# *Electropaint* for macOS
 
-The IRIX Indy preset reconstructs David Tristram’s IRIS GL “mello” show
-in a native ScreenSaver bundle. The saver uses Metal, starts immediately
-and has no settings.
-Requires macOS 11 or later and a Metal-capable Mac. Both Apple Silicon and
-Intel slices are built; Intel execution still needs testing on Intel hardware.
-
-On extended displays, the screensaver animates only on the primary display
-selected in macOS Displays settings; all secondary displays show black.
-It follows changes to the primary display while running. Mirrored displays
-share the same content. System Settings previews and the preview app animate
-on any display, including when the preview app is full screen.
+A faithful reconstruction of David A. Tristram’s original IRIS GL "mello"
+screensaver behavior, rendered through Metal at a [cadence](/docs/irix-timing.md)
+modeled on a physical [SGI Indy](https://en.wikipedia.org/wiki/SGI_Indy).
 
 ## Build and install
 
