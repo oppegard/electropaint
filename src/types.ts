@@ -1,7 +1,7 @@
 export type ElectropaintMode = "classic" | "iris-gt";
 export type CompatibilityPolicy = "corrected" | "source";
 export type SliderMode = "wrap" | "bounce";
-export type ReconstructionProfile = "irix-indy" | "ep-1994-ogl-decomp" | "iamralpht-elektropaintjs";
+export type ReconstructionProfile = "irix-indy" | "jon-lin-quad-v1" | "ep-1994-ogl-decomp" | "iamralpht-elektropaintjs";
 
 export interface ModulatedSliderState {
   value: number;

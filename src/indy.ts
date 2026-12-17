@@ -26,16 +26,20 @@ interface Phase {
   nextFast: boolean;
 }
 
-interface Pose {
+export interface IndySquarePose {
   arm: number;
   wrist: number;
   spin: number;
   flip: number;
   twist: number;
-  wheel: number;
   hue: number;
   light: number;
   outline: boolean;
+  saturation?: number;
+}
+
+interface IndyPose extends IndySquarePose {
+  wheel: number;
 }
 
 const angle = (degrees: number) => Math.trunc(degrees * 10) / 10;
@@ -54,7 +58,7 @@ export class IndyReconstruction {
     hue: control(0.544053, 1.295, 60, 1.01),
     light: control(0, 1, 80, 0.5),
   };
-  private readonly poses: Pose[] = [];
+  private readonly poses: IndyPose[] = [];
   private readonly flipPhase = { deadline: 1, nextFast: false };
   private readonly spinPhase = { deadline: 1, nextFast: false };
   private random: bigint;
@@ -141,7 +145,7 @@ export class IndyReconstruction {
     return { seed: this.seed, steps: this.steps, single: this.single, random: Number(this.random) };
   }
 
-  private sample(age: number, t: number): Pose {
+  private sample(age: number, t: number): IndyPose {
     const i = this.steps - age - 1;
     const b = this.poses[i % MELLO_HISTORY_LENGTH]!;
     if (!i || t >= 1) return b;
@@ -168,30 +172,48 @@ export class IndyReconstruction {
       if (born && !t) break;
       const p = this.sample(age, t);
       const size = 1.2 * (born ? t : 1);
-      const chain = multiply(multiply(wheel, translation(0, 0, z)), rotationZ(turn));
-      let local = multiply(rotationZ(p.spin), translation(0, p.arm, 0));
-      local = multiply(local, rotationY(p.flip));
-      local = multiply(local, translation(p.wrist - 0.1 * size, -0.1 * size, 0));
-      local = multiply(local, scaling(size, size, 1));
-      const fillColor = hlsToRgb(p.hue, p.light, 1);
-      const { r, g, b } = fillColor;
-      const outlineColor = { r: 1 - r, g: 1 - g, b: 1 - b, a: 1 };
-      for (const [mirrorIndex, mirror] of mirrors.entries()) {
-        squares.push({
-          model: multiply(mirrorIndex ? multiply(chain, mirror) : chain, local),
-          fill: true, outline: p.outline, fatLine: false, fillColor, outlineColor,
-          ambient: 0, shiny: 1, mirrorIndex,
-        });
-        if (this.single) break;
-      }
-      turn += p.twist + (this.single ? 0 : 180);
+      turn = appendIndySquares(squares, p, wheel, turn, z, size, this.single);
       z += 0.06;
     }
-    return {
-      mode, compatibilityPolicy, tick, squares, ribbons: [],
-      background: { r: 0, g: 0, b: 0, a: 1 },
-      smear: false, smooth: false, fade: false, depth: false, lighting: false, ribbonMode: false,
-      camera: { fovDegrees: 30, distance: 10, flipY: false },
-    };
+    return indyFrame(squares, mode, compatibilityPolicy, tick);
   }
+}
+
+export function appendIndySquares(
+  squares: RenderSquare[],
+  p: IndySquarePose,
+  wheel: number[],
+  turn: number,
+  z: number,
+  size: number,
+  single: boolean,
+): number {
+  const chain = multiply(multiply(wheel, translation(0, 0, z)), rotationZ(turn));
+  let local = multiply(rotationZ(p.spin), translation(0, p.arm, 0));
+  local = multiply(local, rotationY(p.flip));
+  local = multiply(local, translation(p.wrist - 0.1 * size, -0.1 * size, 0));
+  local = multiply(local, scaling(size, size, 1));
+  const fillColor = hlsToRgb(p.hue, p.light, p.saturation ?? 1);
+  const { r, g, b } = fillColor;
+  const outlineColor = { r: 1 - r, g: 1 - g, b: 1 - b, a: 1 };
+  for (const [mirrorIndex, mirror] of mirrors.entries()) {
+    squares.push({
+      model: multiply(mirrorIndex ? multiply(chain, mirror) : chain, local),
+      fill: true, outline: p.outline, fatLine: false, fillColor, outlineColor,
+      ambient: 0, shiny: 1, mirrorIndex,
+    });
+    if (single) break;
+  }
+  return turn + (p.twist + (single ? 0 : 180));
+}
+
+export function indyFrame(
+  squares: RenderSquare[], mode: ElectropaintMode, compatibilityPolicy: CompatibilityPolicy, tick: number,
+): RenderData {
+  return {
+    mode, compatibilityPolicy, tick, squares, ribbons: [],
+    background: { r: 0, g: 0, b: 0, a: 1 },
+    smear: false, smooth: false, fade: false, depth: false, lighting: false, ribbonMode: false,
+    camera: { fovDegrees: 30, distance: 10, flipY: false },
+  };
 }

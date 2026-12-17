@@ -1,3 +1,4 @@
+import { JON_PROFILE, JON_TICKS } from "./jon-lin";
 import { INDY_PROFILE, isIndySeed } from "./indy";
 import { definitionById, stableControlIds } from "./controls";
 import { ElectropaintEngine, TICK_RATE } from "./engine";
@@ -27,13 +28,13 @@ export function validateTimeline(value: unknown): TimelineValidationResult {
   }
   const profile = isRecord(value.metadata) ? value.metadata.profile : undefined;
   const seed = isRecord(value.metadata) ? value.metadata.seed : undefined;
-  if (profile !== undefined && profile !== IAMRALPHT_PROFILE && profile !== MELLO_PROFILE && profile !== INDY_PROFILE) {
+  if (profile !== undefined && profile !== IAMRALPHT_PROFILE && profile !== MELLO_PROFILE && profile !== INDY_PROFILE && profile !== JON_PROFILE) {
     return { ok: false, error: "Timeline reconstruction profile is unknown." };
   }
   if (profile === INDY_PROFILE && (!isIndySeed(seed) || value.tickRate !== MELLO_TICK_RATE)) {
     return { ok: false, error: "IRIX Indy requires an unsigned 32-bit seed and a tickRate of 36." };
   }
-  const mello = profile === MELLO_PROFILE || profile === INDY_PROFILE;
+  const mello = profile === MELLO_PROFILE || profile === INDY_PROFILE || profile === JON_PROFILE;
   if (value.tickRate !== TICK_RATE && !(mello && value.tickRate === MELLO_TICK_RATE)) {
     return { ok: false, error: mello ? "Mello tickRate must be 36 or 60." : "Timeline tickRate must be 60." };
   }
@@ -49,6 +50,11 @@ export function validateTimeline(value: unknown): TimelineValidationResult {
     || (startTick as number) < 0
     || (endTick as number) <= (startTick as number)) {
     return { ok: false, error: "Timeline loop bounds are invalid." };
+  }
+
+  if (profile === JON_PROFILE && (value.tickRate !== MELLO_TICK_RATE || seed !== undefined ||
+      value.events.length !== 0 || !enabled || startTick !== 0 || endTick !== JON_TICKS)) {
+    return { ok: false, error: "Jon Lin requires the complete 36 Hz loop without a seed or custom events." };
   }
 
   const allowedIds = stableControlIds(value.mode);
@@ -236,7 +242,7 @@ export class TimelinePlayback {
     }
     const mirrored = engine.isMirrored;
     this.start(engine);
-    if (mirrored) engine.toggle1994Look();
+    if (engine.isMirrored !== mirrored) engine.toggle1994Look();
     const start = this.timeline.loop.startTick;
     while (engine.tick < start) {
       this.beforeStep(engine);

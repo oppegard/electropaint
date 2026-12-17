@@ -108,6 +108,8 @@ select {
   box-shadow: 0 2rem 6rem rgb(0 0 0 / 48%);
 }
 
+.stage.jon-lin { aspect-ratio: 4 / 3; }
+.stage.jon-lin #electropaint { position: absolute; inset: 0; }
 .stage:fullscreen { width: 100vw; height: 100vh; aspect-ratio: auto; border: 0; }
 
 #electropaint { display: block; width: 100%; height: 100%; }
@@ -311,6 +313,10 @@ dialog a { color: var(--acid); }
   .slider-grid, .color-grid { grid-template-columns: 1fr; }
   .compound-control[open] { grid-column: auto; }
   footer { display: block; }
+}
+
+@media (max-width: 350px) {
+  .edition-switcher { font-size: 0.66rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

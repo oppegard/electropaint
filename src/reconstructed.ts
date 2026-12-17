@@ -1,3 +1,4 @@
+import { JON_PROFILE, JON_TICKS } from "./jon-lin";
 import { INDY_PROFILE, indySeed } from "./indy";
 import type { ElectropaintMode, TimelineV1 } from "./types";
 import { IAMRALPHT_PROFILE } from "./iamralpht";
@@ -112,5 +113,13 @@ export function indyReconstructionForMode(mode: ElectropaintMode = "iris-gt", se
   return {
     ...melloReconstructionForMode(mode),
     metadata: { title: "IRIX Indy · mello", reconstructed: true, profile: INDY_PROFILE, seed },
+  };
+}
+
+export function jonLinReconstructionForMode(mode: ElectropaintMode = "iris-gt"): TimelineV1 {
+  return {
+    ...melloReconstructionForMode(mode),
+    metadata: { title: "Jon Lin · reconstructed", reconstructed: true, profile: JON_PROFILE },
+    loop: { enabled: true, startTick: 0, endTick: JON_TICKS },
   };
 }
