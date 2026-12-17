@@ -1,5 +1,5 @@
 #import "ElectropaintView.h"
-#import "EPAdapter.h"
+#import "EPIndy.h"
 #import "EPClock.h"
 #import <CoreVideo/CoreVideo.h>
 #import <QuartzCore/CAMetalDisplayLink.h>
@@ -26,7 +26,7 @@
 @end
 
 @implementation ElectropaintView {
-    EPState *_engine;
+    EPIndy *_engine;
     CAMetalLayer *_metalLayer;
     id<MTLDevice> _device;
     id<MTLCommandQueue> _queue;
@@ -44,7 +44,13 @@
     self = [super initWithFrame:frame isPreview:preview];
     if (!self) return nil;
     self.animationTimeInterval = 1.0 / 60.0;
-    _engine = ep_create((uint32_t)time(NULL));
+    uint32_t seed = (uint32_t)time(NULL);
+    const char *override = preview ? getenv("ELECTROPAINT_SEED") : NULL;
+    if (override && *override && strspn(override, "0123456789") == strlen(override)) {
+        unsigned long value = strtoul(override, NULL, 10);
+        if (value <= UINT32_MAX) seed = (uint32_t)value;
+    }
+    _engine = ep_indy_create(seed);
     _device = MTLCreateSystemDefaultDevice();
     if (!_engine || !_device) return nil;
     _queue = [_device newCommandQueue];
@@ -81,7 +87,7 @@
 - (void)dealloc {
     [self invalidateDriver];
     if (_screenObserver) [[NSNotificationCenter defaultCenter] removeObserver:_screenObserver];
-    ep_destroy(_engine);
+    ep_indy_destroy(_engine);
 }
 - (BOOL)hasConfigureSheet { return NO; }
 - (NSWindow *)configureSheet { return nil; }
@@ -211,10 +217,10 @@
     const EPFrame *frame = NULL;
     if ([self shouldAnimateOnCurrentDisplay]) {
         int width = (int)_metalLayer.drawableSize.width, height = (int)_metalLayer.drawableSize.height;
-        if (!_primed) { ep_step(_engine, width, height); _primed = YES; }
+        if (!_primed) { ep_indy_step(_engine); _primed = YES; }
         EPClockUpdate update = ep_clock_advance(&_clock, timestamp);
-        for (unsigned i=0; i<update.steps; ++i) ep_step(_engine, width, height);
-        frame = ep_render(_engine, width, height, update.fraction);
+        for (unsigned i=0; i<update.steps; ++i) ep_indy_step(_engine);
+        frame = ep_indy_render(_engine, width, height, update.fraction);
     } else ep_clock_pause(&_clock);
     [self renderFrame:frame drawable:drawable];
 }

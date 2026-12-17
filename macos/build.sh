@@ -14,13 +14,13 @@ xcrun swift macos/generate-icon.swift "$output/Electropaint.iconset"
 iconutil -c icns "$output/Electropaint.iconset" -o "$output/Electropaint.icns"
 for arch in arm64 x86_64; do
     xcrun clang -arch "$arch" -isysroot "$sdk" -mmacosx-version-min=11.0 \
-        -std=gnu11 -O2 -c macos/EPAdapter.c -o "$output/adapter-$arch.o"
+        -std=gnu11 -O2 -c macos/EPIndy.c -o "$output/indy-$arch.o"
     xcrun clang -arch "$arch" -isysroot "$sdk" -mmacosx-version-min=11.0 \
-        -fobjc-arc -O2 -Wall -Wextra -bundle macos/ElectropaintView.m "$output/adapter-$arch.o" \
+        -fobjc-arc -O2 -Wall -Wextra -bundle macos/ElectropaintView.m "$output/indy-$arch.o" \
         -framework ScreenSaver -framework Cocoa -framework Metal -framework QuartzCore -framework CoreVideo \
         -o "$output/saver-$arch"
     xcrun clang -arch "$arch" -isysroot "$sdk" -mmacosx-version-min=11.0 \
-        -fobjc-arc -O2 -Wall -Wextra macos/Preview.m macos/ElectropaintView.m "$output/adapter-$arch.o" \
+        -fobjc-arc -O2 -Wall -Wextra macos/Preview.m macos/ElectropaintView.m "$output/indy-$arch.o" \
         -framework ScreenSaver -framework Cocoa -framework Metal -framework QuartzCore -framework CoreVideo \
         -o "$output/preview-$arch"
 done

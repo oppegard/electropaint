@@ -1,3 +1,4 @@
+import { INDY_PROFILE, isIndySeed } from "./indy";
 import { definitionById, stableControlIds } from "./controls";
 import { ElectropaintEngine, TICK_RATE } from "./engine";
 import { IAMRALPHT_PROFILE } from "./iamralpht";
@@ -24,7 +25,15 @@ export function validateTimeline(value: unknown): TimelineValidationResult {
   if (value.mode !== "classic" && value.mode !== "iris-gt") {
     return { ok: false, error: "Timeline mode must be classic or iris-gt." };
   }
-  const mello = isRecord(value.metadata) && value.metadata.profile === MELLO_PROFILE;
+  const profile = isRecord(value.metadata) ? value.metadata.profile : undefined;
+  const seed = isRecord(value.metadata) ? value.metadata.seed : undefined;
+  if (profile !== undefined && profile !== IAMRALPHT_PROFILE && profile !== MELLO_PROFILE && profile !== INDY_PROFILE) {
+    return { ok: false, error: "Timeline reconstruction profile is unknown." };
+  }
+  if (profile === INDY_PROFILE && (!isIndySeed(seed) || value.tickRate !== MELLO_TICK_RATE)) {
+    return { ok: false, error: "IRIX Indy requires an unsigned 32-bit seed and a tickRate of 36." };
+  }
+  const mello = profile === MELLO_PROFILE || profile === INDY_PROFILE;
   if (value.tickRate !== TICK_RATE && !(mello && value.tickRate === MELLO_TICK_RATE)) {
     return { ok: false, error: mello ? "Mello tickRate must be 36 or 60." : "Timeline tickRate must be 60." };
   }
@@ -66,23 +75,14 @@ export function validateTimeline(value: unknown): TimelineValidationResult {
     });
   }
 
-  if (isRecord(value.metadata)
-    && value.metadata.profile !== undefined
-    && value.metadata.profile !== IAMRALPHT_PROFILE
-    && value.metadata.profile !== MELLO_PROFILE) {
-    return { ok: false, error: "Timeline reconstruction profile is unknown." };
-  }
   const metadata = isRecord(value.metadata)
     ? {
       ...(typeof value.metadata.title === "string" ? { title: value.metadata.title } : {}),
       ...(typeof value.metadata.reconstructed === "boolean"
         ? { reconstructed: value.metadata.reconstructed }
         : {}),
-      ...(value.metadata.profile === IAMRALPHT_PROFILE
-        ? { profile: IAMRALPHT_PROFILE }
-        : value.metadata.profile === MELLO_PROFILE
-          ? { profile: MELLO_PROFILE }
-        : {}),
+      ...(profile ? { profile } as const : {}),
+      ...(profile === INDY_PROFILE && isIndySeed(seed) ? { seed } : {}),
     }
     : undefined;
 
@@ -205,7 +205,7 @@ export class TimelinePlayback {
 
   start(engine: ElectropaintEngine): void {
     engine.reset(this.timeline.mode, this.timeline.compatibilityPolicy);
-    engine.setReconstruction(this.timeline.metadata?.profile);
+    engine.setReconstruction(this.timeline.metadata?.profile, this.timeline.metadata?.seed);
     this.nextEvent = 0;
     this.active = true;
   }

@@ -3,9 +3,10 @@ import { controlsForMode } from "./controls";
 import { ElectropaintEngine, TICK_RATE } from "./engine";
 import {
   iamralphtReconstructionForMode,
-  melloReconstructionForMode,
+  indyReconstructionForMode,
   reconstructionForMode,
 } from "./reconstructed";
+import { INDY_PROFILE, indySeed } from "./indy";
 import { MELLO_PROFILE } from "./mello";
 import { ElectropaintRenderer } from "./renderer";
 import { advancePlayback, TimelinePlayback, TimelineRecorder, validateTimeline } from "./timeline";
@@ -31,9 +32,10 @@ app.innerHTML = `
     <div class="edition-switcher" aria-label="Session and historical edition">
       <label for="session">Session</label>
       <select id="session">
-        <option value="mello">1994 default script</option>
+        <option value="mello">IRIX Indy · mello</option>
         <option value="showcase">Source showcase</option>
         <option value="elektropaintjs">Elektropaint.js screensaver</option>
+        <option value="opengl" hidden>1994 OpenGL · mello</option>
         <option value="custom" hidden>Imported / custom</option>
       </select>
       <label for="mode">Edition</label>
@@ -56,7 +58,7 @@ app.innerHTML = `
         <div class="webgl-message" id="webgl-message" role="status" hidden></div>
         <div class="stage-overlay">
           <span class="live-dot" aria-hidden="true"></span>
-          <span id="playback-label">1994 default script</span>
+          <span id="playback-label">IRIX Indy · mello</span>
           <span id="tick-label">000000</span>
         </div>
       </div>
@@ -88,7 +90,7 @@ app.innerHTML = `
 
   <footer>
     <p>Panel Library / Electropaint © 1986 David A. Tristram.</p>
-    <p>Electropaint™ is a Registered U.S. Trademark of Tristram Visual. GPL-compatible reconstruction from the bundled C source.</p>
+    <p>Electropaint™ is a Registered U.S. Trademark of Tristram Visual.</p>
   </footer>
 
   <dialog id="about-dialog">
@@ -97,7 +99,7 @@ app.innerHTML = `
     <h2>Electropaint</h2>
     <p>Panel Library / Electropaint Copyright © 1986 David A. Tristram.</p>
     <p>Electropaint™ is a Registered U.S. Trademark of Tristram Visual.</p>
-    <p>The default session reconstructs the famous “mello” script from the decompiled 1994 OpenGL screensaver. Press M to toggle its shipped and restored OpenGL looks without restarting the script.</p>
+    <p>IRIX Indy reconstructs the “mello” show from the IRIS GL demo. Press M to switch between one strand and four mirrored strands. Export saves the seed for replay.</p>
     <p>The source showcases are new reconstructions, not recovered SGI screensaver scripts.</p>
     <p>The Elektropaint.js session reconstructs Ralph Thomas's 2013 WebKit interpretation with deterministic random walks and native WebGL squares.</p>
     <p><a href="https://www.tristram.com/" rel="noreferrer">Tristram Visual</a></p>
@@ -125,7 +127,8 @@ const importFile = required<HTMLInputElement>("#import-file");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let engine = new ElectropaintEngine("iris-gt", "corrected");
-let activeTimeline = melloReconstructionForMode();
+const seedParameter = new URLSearchParams(location.search).get("seed");
+let activeTimeline = indyReconstructionForMode("iris-gt", indySeed(seedParameter));
 let playback = new TimelinePlayback(activeTimeline);
 const recorder = new TimelineRecorder();
 let hasRecording = false;
@@ -452,40 +455,44 @@ function startTimeline(timeline: TimelineV1, message?: string): void {
   modeSelect.value = engine.mode;
   policySelect.value = engine.compatibilityPolicy;
   const isIamralpht = timeline.metadata?.profile === "iamralpht-elektropaintjs";
-  const isMello = timeline.metadata?.profile === MELLO_PROFILE;
+  const isMello = engine.isMello;
   const isProfile = isIamralpht || isMello;
-  sessionSelect.value = isMello
-    ? "mello"
-    : isIamralpht
-    ? "elektropaintjs"
-    : timeline.metadata?.reconstructed ? "showcase" : "custom";
-  playbackLabel.textContent = isMello
-    ? "1994 default script · shipped look"
-    : isIamralpht
-    ? "Elektropaint.js reconstruction"
-    : timeline.metadata?.reconstructed
+  if (timeline.metadata?.profile === INDY_PROFILE) {
+    sessionSelect.value = "mello";
+    playbackLabel.textContent = "IRIX Indy · one strand";
+  } else if (timeline.metadata?.profile === MELLO_PROFILE) {
+    sessionSelect.value = "opengl";
+    playbackLabel.textContent = "1994 default script · shipped look";
+  } else if (isIamralpht) {
+    sessionSelect.value = "elektropaintjs";
+    playbackLabel.textContent = "Elektropaint.js reconstruction";
+  } else {
+    sessionSelect.value = timeline.metadata?.reconstructed ? "showcase" : "custom";
+    playbackLabel.textContent = timeline.metadata?.reconstructed
       ? "Reconstructed showcase"
       : timeline.metadata?.title ?? "Imported timeline";
+  }
   renderControls();
   controlsRoot.inert = isProfile;
   controlsRoot.setAttribute("aria-disabled", String(isProfile));
   controlPanel.classList.toggle("session-locked", isProfile);
   setStatus(message ?? (reducedMotion
     ? isMello
-      ? "Reduced motion is enabled; the 1994 default script is paused on its initial frame. Press M to toggle the shipped and restored looks."
+      ? "Reduced motion is enabled. The mello script is paused on its initial frame. Press M to switch looks."
       : isIamralpht
       ? "Reduced motion is enabled; Ralph Thomas’s Elektropaint.js reconstruction is paused on its initial frame."
       : "Reduced motion is enabled; the reconstructed session is paused on its initial frame."
     : isMello
-      ? `Playing the 1994 “mello” script at ${timeline.tickRate} Hz. Press M to switch looks without restarting.`
+      ? `Playing “mello” at ${timeline.tickRate} Hz. Press M to switch looks without restarting.`
       : isIamralpht
       ? "Playing Ralph Thomas’s Elektropaint.js behavior as a deterministic reconstructed session. Choose Continue to return to live controls."
       : "Playing a deterministic reconstructed showcase at 60 Hz."));
 }
 
 function selectedReconstruction(mode: ElectropaintMode): TimelineV1 {
+  if (sessionSelect.value === "opengl") return { ...activeTimeline, mode };
   const timeline = sessionSelect.value === "mello"
-    ? melloReconstructionForMode(mode)
+    ? indyReconstructionForMode(mode, indySeed(seedParameter))
     : sessionSelect.value === "elektropaintjs"
       ? iamralphtReconstructionForMode(mode)
       : structuredClone(reconstructionForMode(mode));
@@ -626,14 +633,16 @@ document.addEventListener("keydown", (event) => {
     else void stage.requestFullscreen();
     return;
   }
-  if (event.key.toLowerCase() === "m" && engine.reconstructionProfile === MELLO_PROFILE) {
+  if (event.key.toLowerCase() === "m" && engine.isMello) {
     event.preventDefault();
     const shippedLook = engine.toggle1994Look();
     renderRevision += 1;
-    playbackLabel.textContent = `1994 default script · ${shippedLook ? "shipped" : "restored"} look`;
+    playbackLabel.textContent = engine.reconstructionProfile === INDY_PROFILE
+      ? `IRIX Indy · ${shippedLook ? "one strand" : "four strands"}`
+      : `1994 default script · ${shippedLook ? "shipped" : "restored"} look`;
     setStatus(shippedLook
-      ? "Switched to the shipped 1994 look: its original camera and single visible wing. The script continues uninterrupted."
-      : "Switched to the restored OpenGL look: intended camera and four mirrored wings. The script continues uninterrupted.");
+      ? "Showing one strand. The script continues uninterrupted."
+      : "Showing four mirrored strands. The script continues uninterrupted.");
     return;
   }
   if (engine.reconstructionProfile) return;
@@ -670,7 +679,7 @@ function frame(now: number): void {
   const elapsed = now - lastFrame;
   lastFrame = now;
   const running = !document.hidden && !motionPaused;
-  const mello = engine.reconstructionProfile === MELLO_PROFILE;
+  const mello = engine.isMello;
   if (running) {
     const update = advancePlayback(fraction, elapsed, mello ? activeTimeline.tickRate : TICK_RATE);
     fraction = update.fraction;

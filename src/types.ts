@@ -1,7 +1,7 @@
 export type ElectropaintMode = "classic" | "iris-gt";
 export type CompatibilityPolicy = "corrected" | "source";
 export type SliderMode = "wrap" | "bounce";
-export type ReconstructionProfile = "ep-1994-ogl-decomp" | "iamralpht-elektropaintjs";
+export type ReconstructionProfile = "irix-indy" | "ep-1994-ogl-decomp" | "iamralpht-elektropaintjs";
 
 export interface ModulatedSliderState {
   value: number;
@@ -77,6 +77,7 @@ export interface TimelineV1 {
     title?: string;
     reconstructed?: boolean;
     profile?: ReconstructionProfile;
+    seed?: number;
   };
 }
 

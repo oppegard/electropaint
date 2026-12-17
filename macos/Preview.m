@@ -31,7 +31,7 @@
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
         backing:NSBackingStoreBuffered defer:NO];
     NSString *revision = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"ElectropaintGitRevision"];
-    self.window.title = [NSString stringWithFormat:@"Electropaint — 1994 default script (%@)",
+    self.window.title = [NSString stringWithFormat:@"Electropaint — IRIX Indy (%@)",
         revision.length ? revision : @"unknown"];
     self.window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
     self.saver = [[PreviewView alloc] initWithFrame:self.window.contentView.bounds isPreview:YES];

@@ -1,3 +1,4 @@
+import { INDY_PROFILE, indySeed } from "./indy";
 import type { ElectropaintMode, TimelineV1 } from "./types";
 import { IAMRALPHT_PROFILE } from "./iamralpht";
 import { MELLO_PROFILE, MELLO_TICK_RATE } from "./mello";
@@ -104,5 +105,12 @@ export function melloReconstructionForMode(mode: ElectropaintMode = "iris-gt"): 
     },
     loop: { enabled: false, startTick: 0, endTick: Number.MAX_SAFE_INTEGER },
     events: [],
+  };
+}
+
+export function indyReconstructionForMode(mode: ElectropaintMode = "iris-gt", seed = indySeed(null)): TimelineV1 {
+  return {
+    ...melloReconstructionForMode(mode),
+    metadata: { title: "IRIX Indy · mello", reconstructed: true, profile: INDY_PROFILE, seed },
   };
 }
