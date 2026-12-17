@@ -1,4 +1,4 @@
-#include "EPIndy.h"
+#include "EPPreviewOptions.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -10,18 +10,18 @@ static void checkCorner(EPVertex v, double x, double y) {
     assert(v.position[2] > 0 && v.position[2] < v.position[3]);
 }
 
-static void checkReplay(void) {
-    FILE *csv = fopen("tests/fixtures/indy.csv", "r");
+static void checkReplay(const char *path, EPStrands strands, unsigned expectedRows, unsigned steps) {
+    FILE *csv = fopen(path, "r");
     assert(csv);
     EPIndy *show = NULL;
-    unsigned seed, lastSeed = 0, step, age, next = 0, rows = 0;
+    unsigned seed, lastSeed = 0, step, index, next = 0, rows = 0;
     double x, y, x2, y2;
     int rgb[3], outline;
     while (fscanf(csv, "%u,%u,%u,%lf,%lf,%lf,%lf,%d,%d,%d,%d", &seed, &step,
-                  &age, &x, &y, &x2, &y2, rgb, rgb+1, rgb+2, &outline) == 11) {
+                  &index, &x, &y, &x2, &y2, rgb, rgb+1, rgb+2, &outline) == 11) {
         if (!show || seed != lastSeed) {
             ep_indy_destroy(show);
-            show = ep_indy_create(seed);
+            show = ep_indy_create((EPIndyOptions){seed, strands});
             lastSeed = seed;
             next = 0;
         }
@@ -30,7 +30,7 @@ static void checkReplay(void) {
         unsigned count = 0;
         for (unsigned i = 0; i < frame->batchCount; ++i) {
             EPBatch batch = frame->batches[i];
-            if (batch.lines || count++ != age) continue;
+            if (batch.lines || count++ != index) continue;
             const EPVertex *v = &frame->vertices[batch.first];
             checkCorner(v[0], x, y);
             checkCorner(v[2], x2, y2);
@@ -41,16 +41,39 @@ static void checkReplay(void) {
             }
             ++rows;
         }
-        assert(count == (step < 40 ? step + 1 : 40));
+        assert(count == strands * (step < 40 ? step + 1 : 40));
     }
-    assert(feof(csv) && rows == 34 && next == 17517);
+    assert(feof(csv) && rows == expectedRows && next == steps);
     fclose(csv);
     ep_indy_destroy(show);
 }
 
+static void checkPreviewOptions(void) {
+    EPIndyOptions options;
+    const char *args[] = {"Electropaint", "-q", "--seed", "747693121"};
+    assert(ep_preview_options(1, args, NULL, 42, &options));
+    assert(options.strands == EPSingle && options.seed == 42);
+    assert(ep_preview_options(2, args, "0", 42, &options));
+    assert(options.strands == EPQuad && options.seed == 0);
+    assert(!ep_preview_options(3, args, NULL, 42, &options));
+    assert(ep_preview_options(4, args, "1", 42, &options));
+    assert(options.strands == EPQuad && options.seed == 747693121);
+    const char *seed[] = {"Electropaint", "--seed", "4294967295", "-q"};
+    assert(ep_preview_options(4, seed, NULL, 42, &options));
+    assert(options.strands == EPQuad && options.seed == UINT32_MAX);
+    const char *bad[] = {"", "1.5", "-1", "+3", "42abc", " 2", "4294967296", "99999999999999999999"};
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        seed[2] = bad[i];
+        assert(!ep_preview_options(3, seed, NULL, 42, &options));
+    }
+}
+
 int main(void) {
-    checkReplay();
-    EPIndy *a = ep_indy_create(0), *b = ep_indy_create(0);
+    assert(!ep_indy_create((EPIndyOptions){.seed = 1, .strands = 8}));
+    checkPreviewOptions();
+    checkReplay("tests/fixtures/indy.csv", EPSingle, 34, 17517);
+    checkReplay("tests/fixtures/indy-quad.csv", EPQuad, 8, 355);
+    EPIndy *a = ep_indy_create((EPIndyOptions){0, EPSingle}), *b = ep_indy_create((EPIndyOptions){0, EPSingle});
     ep_indy_step(a);
     for (int i = 0; i < 512; ++i) {
         ep_indy_step(b);

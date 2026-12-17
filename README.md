@@ -57,9 +57,13 @@ browser, not merely reproduce a similar animation. The port therefore aims to:
 
 The Mac screensaver, preview app and default web session reconstruct
 David Tristram’s IRIS GL `mello` show. A red square with a cyan outline
-grows into a trail of 40 squares. The script varies the motion, color and
+grows into a trail of 40 squares per strand. The script varies the motion, color and
 outlines. Both platforms advance **36 steps per second** and draw smooth
 intermediate poses at the display refresh rate.
+
+The Mac screensaver gives each new view an equal chance of showing one
+strand or four mirrored strands. The Mac preview and the web session
+start with one strand. Pass `-q` to the preview for four.
 
 Each launch uses the current time in whole seconds as its seed. To replay
 [hirudov’s Indy recording](https://youtu.be/tf5xnR_Qj6Y), open the
@@ -72,13 +76,15 @@ the order of patterns at matching steps.
 
 ### Web playback
 
-- Press `M` to switch between one strand and four mirrored strands.
-  The script continues from the same step.
+- Click **Quad Strands M** next to **Full Screen F** to show four mirrored
+  strands. Click **Single Strand M** to return to one. Pressing `M` does
+  the same thing. The script continues from the same step.
 - **Export** saves the `irix-indy` profile, seed and rate in a TimelineV1
   file. **Replay** and **Import** start the same sequence again.
 - Older `ep-1994-ogl-decomp` files retain the OpenGL animation, its two
   camera modes and the saved rate of 36 or 60 Hz.
-- Live controls and other sessions run at 60 steps per second.
+- Live controls and other sessions run at 60 steps per second. In live
+  controls, [`M` toggles smoothing](docs/irix-timing.md#original-iris-gl-command-line-options).
 
 The other bundled autoplay sequences are clearly labeled reconstructions. A
 `source` compatibility mode preserves known source behavior, while `corrected`

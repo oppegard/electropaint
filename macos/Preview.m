@@ -1,5 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import "ElectropaintView.h"
+#import "EPPreviewOptions.h"
+#include <time.h>
 
 @interface PreviewView : ElectropaintView
 @end
@@ -21,6 +23,7 @@
 @end
 
 @interface PreviewDelegate : NSObject <NSApplicationDelegate>
+@property EPIndyOptions options;
 @property NSWindow *window;
 @property ElectropaintView *saver;
 @end
@@ -34,7 +37,8 @@
     self.window.title = [NSString stringWithFormat:@"Electropaint — IRIX Indy (%@)",
         revision.length ? revision : @"unknown"];
     self.window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
-    self.saver = [[PreviewView alloc] initWithFrame:self.window.contentView.bounds isPreview:YES];
+    self.saver = [[PreviewView alloc] initWithFrame:self.window.contentView.bounds
+                                         isPreview:YES options:self.options];
     if (!self.saver) { NSLog(@"Unable to initialize Electropaint"); [NSApp terminate:nil]; return; }
     self.saver.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     self.window.contentView = self.saver;
@@ -49,7 +53,12 @@
     (void)notification; [self.saver stopAnimation];
 }
 @end
-int main(void) {
+int main(int argc, const char *argv[]) {
+    EPIndyOptions options;
+    if (!ep_preview_options(argc, argv, getenv("ELECTROPAINT_SEED"), (uint32_t)time(NULL), &options)) {
+        fprintf(stderr, "Usage: Electropaint [-q] [--seed N]\nN must be a decimal integer from 0 to 4294967295.\n");
+        return 2;
+    }
     @autoreleasepool {
         NSApplication *app = [NSApplication sharedApplication];
         app.activationPolicy = NSApplicationActivationPolicyRegular;
@@ -81,6 +90,7 @@ int main(void) {
         [menuBar addItem:viewItem];
         app.mainMenu = menuBar;
         PreviewDelegate *delegate = [PreviewDelegate new];
+        delegate.options = options;
         app.delegate = delegate;
         [app run];
     }

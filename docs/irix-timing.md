@@ -95,6 +95,37 @@ step 354 to 17,398, with a median similarity of 0.975. The
 minutes into the video. This is strong evidence for both the generator
 and the animation model. Color response and line coverage still differ.
 
+## Original IRIS GL command-line options
+
+Michael Stromberg [recovered the option parser][options] from the IRIX
+5.3 IRIS GL binary. At `0x40eaec`, `main` uses the option string
+`Scrabsqot`. Its help text lists `-s` twice and omits `-t` from the
+synopsis. The parser distinguishes these options.
+
+| Option | Effect at startup |
+| --- | --- |
+| `-s` | Draw one strand (default). |
+| `-q` | Draw four mirrored strands. |
+| `-S` | Run as a screensaver under SGI’s Haven manager. |
+| `-b` | Run the built-in `mello` script (default). |
+| `-a` | Read a text animation script from standard input. |
+| `-c` | Show the control panels and disable the animation script. |
+| `-r` | Read the Panel Library recording `panel.script`. The animation script can run alongside it. |
+| `-o` | Print script commands and control values for debugging. |
+| `-t` | Enable texture buttons for `./*.rgb` files. |
+
+The last of `-a`, `-b` and `-c` determines the script mode. There is
+**no seed option in this parser**. Both [the IRIS GL trace][startup]
+and [the OpenGL assembly][seed] show a call to `srand48(0)` followed by
+`srand48(time(NULL))`. Our [Mac preview](../macos/README.md#replay-a-recording)
+supports the historical `-q` and adds `--seed N` for repeatable runs.
+
+The web shortcut `M` comes from the [SGI demos browser port][mirror-key].
+Think of **M** for **mirrored**. In OpenGL playback it switches both
+mirrors and camera. In IRIX Indy it changes only the strands. The
+[IRIS GL control panel][keys] used `M` for smoothing and `Q` for smear.
+The web live controls keep those bindings.
+
 ## Checking both ports
 
 The [Mac engine](../macos/EPIndy.c) and [web engine](../src/indy.ts)
@@ -112,7 +143,14 @@ precision and truncate the rotations to tenths of a degree. Each step
 uses the previous square’s pose with the updated wheel and outline flag.
 For runs past 2²⁴ steps, the ports keep phase deadlines in double precision
 so the schedule can still distinguish consecutive steps.
-The renderer draws up to 40 squares, newest first.
+The renderer draws up to 40 squares per strand, newest first.
+
+In [quad mode][quad], each history entry produces four copies. In local
+coordinates the renderer draws the square as is, then reflects the y
+coordinate, then x alone, then both. The final reflection leaves a 180°
+turn in the transform for the next entry. All four copies use the same
+pose and color. The Mac saver chooses the mode with system randomness
+once per view, so the choice consumes no draws from the animation generator.
 
 The [shared test data](../tests/fixtures/indy.csv) comes from a separate
 C++ replay based on the [IRIS GL animation][controls] and [drawing][drawing]
@@ -120,6 +158,9 @@ specifications. Each row gives the seed, zero-based step, square age
 (0 is newest), projected x and y for two opposite corners at 888 × 720,
 three 8-bit RGB channels and an outline flag. Both test suites check 34
 rows across the two launches. The final row checks step 17,516.
+The [quad data](../tests/fixtures/indy-quad.csv) checks all four copies
+of the newest and oldest squares at step 354. Its third column gives
+the draw index, `4 × age + copy`, with copies numbered 0 through 3.
 
 We also captured the built saver through Metal and the web app through
 Chrome WebGL2. We compared these steps of the long run with their matching
@@ -191,7 +232,7 @@ a fixed 36 Hz replay gradually falls behind the recording.
 
 ## Why the preset uses 36 steps per second
 
-The IRIS GL `mello` show keeps 40 squares visible after startup.
+The IRIS GL `mello` show keeps 40 squares per strand after startup.
 Replacing all 40 takes about **1.11 seconds at 36 steps per second** and
 **0.67 seconds at 60**. The earlier 60 Hz choice was a reasonable playback
 rate for a machine that could complete a step on each 60 Hz refresh.
@@ -223,3 +264,8 @@ show intermediate poses while the simulation retains the same pace.
 [hue]: https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/spec/animation.md#L489-L495
 [drawing]: https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/spec/rendering.md#L43-L61
 [rng]: https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/spec/animation.md#L529-L557
+[options]: https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/spec/controls.md#L475-L493
+[keys]: https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/spec/controls.md#L247-L251
+[startup]: https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/ground-truth.md#L37-L50
+[quad]: https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/spec/rendering.md#L484-L493
+[mirror-key]: https://github.com/sgi-demos/sgi-demos/blob/aa8f82c17547cabd268aed37f922ab8fef68b534/demos/ep-1994/decomp/README.md#L19-L29
