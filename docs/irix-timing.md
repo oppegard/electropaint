@@ -2,6 +2,7 @@
 
 ```mermaid
 flowchart TD
+    subgraph OpenGL["Recovered OpenGL display path"]
     A["IRIX idle or redraw callback"] --> B["Advance the script one step"]
     B --> C["Draw the squares and wait for OpenGL"]
     C --> D["Request a buffer swap"]
@@ -9,13 +10,15 @@ flowchart TD
     E --> A
     D --> F["Display the next completed picture"]
     G["Monitor refresh"] --> F
+    end
 ```
 
-**The recovered OpenGL program advances once per display callback.**
-The time between callbacks depends on the machine and its workload.
-For the IRIX Indy preset we chose **36 steps per second**. That matches
-the pace of one recorded Indy closely. The program has no fixed 36 Hz or
-60 Hz animation timer in this path.
+**The Indy recording matches the IRIS GL version of Electropaint.**
+The IRIS GL demo advances once per pass through its main loop. The
+OpenGL program preserved in this repository advances once per display
+callback, as shown above. Both count animation steps. Neither sets a
+fixed animation rate of 36 or 60 Hz. We chose **36 steps per second**
+to approximate the first four minutes of the long Indy run.
 
 ## What the program does
 
@@ -30,7 +33,12 @@ David A. Tristram wrote Electropaint. Two generations of code survive here.
   machine code with [EPANOS](https://github.com/drvink/epanos).
   [Brendan Shanks's portable ElectroPortis fork](https://github.com/bslabs/electroportis/tree/8a8d165f28dc267491fd0bac0d2c5fae54e8587c)
   supplies the [preserved C implementation](../macos/vendor/ep.c).
-  The exact executable in the Indy recording has yet to be identified.
+- Michael Stromberg [traced the IRIS GL demo on IRIX 5.3][trace] and
+  documented its [main loop][loop]. It calls `swapbuffers()` after drawing.
+  The two captured runs reproduce the motion of this version. The video
+  alone cannot establish the exact IRIX 6.2 binary or graphics driver.
+
+## What the OpenGL assembly tells us
 
 The MIPS listing preserves calls to the IRIX window system that the portable
 C version leaves to its host. Follow one frame through both sources.
@@ -53,17 +61,39 @@ The workstation clock enters at **startup**. The [binary][seed] seeds
 [`time(2)`][time] returns whole seconds. The [portable C code](../macos/vendor/ep.c#L247-L252)
 keeps zero for tests. The [Mac adapter](../macos/EPAdapter.c#L57-L61) implements
 the same [48-bit generator as SGI libc][random]. This clock selects the
-sequence of targets. It does not set the pace. We have not recovered the
-recording's seed.
+sequence of targets. It does not set the pace.
 
-There is also a visible startup difference. Both [the first launch](https://youtu.be/tf5xnR_Qj6Y?t=1)
-and [the second launch](https://youtu.be/tf5xnR_Qj6Y?t=12) show a red square
-at the center. The portable C code [clears the lightness history](../macos/vendor/ep.c#L214-L241)
-to zero. The [drawing loop](../macos/vendor/ep.c#L310-L388) draws the oldest
-squares last, so a black square covers the center at startup regardless of
-seed. The earlier [Panel Library code](../igl_0.1.8/src/panel/D.app/ep.c#L1824-L1825)
-does define a red starting color. This clue alone cannot identify the build
-that ran in the video.
+## Replaying the two launches
+
+| Launch in [hirudov’s video](https://youtu.be/tf5xnR_Qj6Y) | First red square, zero-based frame | Recovered `srand48` seed |
+| --- | ---: | ---: |
+| [Short run](https://youtu.be/tf5xnR_Qj6Y?t=1) | 102 | `747693110` |
+| [Long run](https://youtu.be/tf5xnR_Qj6Y?t=12) | 738 | `747693121` |
+
+The red center was the first clue. The preserved OpenGL code
+[zeros the lightness history](../macos/vendor/ep.c#L214-L241) and
+[draws the oldest squares last](../macos/vendor/ep.c#L310-L388).
+The IRIS GL demo starts with lightness 0.5. Its [control ranges][controls],
+[initial hue update][hue] and [drawing transforms][drawing] also differ.
+It uses a 30° field of view, a camera distance of 10, a square scale of
+1.2 and rotations in tenths of a degree. Changing the seed alone in our
+OpenGL port cannot reproduce this recording.
+
+The first two red squares appear 10.61 seconds apart. We searched for
+seeds separated by 9–12 seconds. We used the [IRIS GL random draw order][rng]
+and the measured horizontal and vertical motion to filter candidates.
+We ranked 14,596 surviving pairs against video frames 122, 165, 752,
+761 and 804. The best pair differs by 11 seconds. These values represent
+the workstation clock, which could have been set incorrectly.
+
+We then simulated the long run from its seed without resetting it. We took
+47 more samples, one every 600 video frames from frame 1,338 to 28,938.
+For each sample we compared the 56 × 45 RGB image with 18,400 simulated
+steps using cosine similarity. The best matches progressed in order from
+step 354 to 17,398, with a median similarity of 0.975. The
+[last sample](https://youtu.be/tf5xnR_Qj6Y?t=482) falls more than eight
+minutes into the video. This is strong evidence for both the generator
+and the animation model. Color response and line coverage still differ.
 
 ## How often the display refreshed
 
@@ -108,6 +138,12 @@ these three windows. Small movements, compression and capture loss can
 affect other intervals. These counts measure changes visible in the video.
 They cannot tell us how many callbacks ran between captured frames.
 
+Matching the reconstructed sequence to the video provides a second
+estimate. The long run advances about 35.95 steps per second from
+0:15 to 4:15 and 38.11 from 4:15 to 8:00. These estimates use the change
+in matched step number divided by elapsed video time. They explain why
+a fixed 36 Hz replay gradually falls behind the recording.
+
 ## Why the preset uses 36 steps per second
 
 The [`mello` script](../macos/vendor/ep.c#L91) keeps 40 squares visible.
@@ -137,3 +173,9 @@ playback speed does not guarantee identical patterns.
 [random]: https://github.com/calmsacibis995/irix-657m-src/blob/822f4fcb99524a2fa03747acc4c5946eeb63ea3c/irix/lib/libc/src/math/drand48.c#L99-L173
 [monitor]: https://github.com/calmsacibis995/irix-657m-src/blob/822f4fcb99524a2fa03747acc4c5946eeb63ea3c/stand/arcs/lib/libsk/graphics/NEWPORT/ng1_init.c#L405-L484
 [interval]: https://registry.khronos.org/OpenGL/extensions/SGI/GLX_SGI_swap_control.txt
+[trace]: https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/ground-truth.md#L1-L24
+[loop]: https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/spec/animation.md#L563-L605
+[controls]: https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/spec/animation.md#L205-L219
+[hue]: https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/spec/animation.md#L489-L495
+[drawing]: https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/spec/rendering.md#L43-L61
+[rng]: https://github.com/MichaelStromberg/electropaint/blob/6cfbbc14be1c85a99f2089998869b3894aa94ffa/docs/spec/animation.md#L529-L557
