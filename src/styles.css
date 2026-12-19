@@ -141,6 +141,43 @@ select {
 
 .live-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--orange); box-shadow: 0 0 0.8rem var(--orange); }
 
+.player {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.8rem;
+  align-items: center;
+  width: min(100%, 840px);
+  margin: 0.8rem auto 0;
+  font: 0.68rem ui-monospace, "SFMono-Regular", Menlo, monospace;
+  text-transform: uppercase;
+}
+
+.player-buttons { display: flex; gap: 0.45rem; }
+.player-buttons button { font: inherit; text-transform: inherit; }
+#prev-frame, #next-frame { width: 2.4rem; padding-inline: 0; }
+#pause { width: 8.25rem; }
+#seek { flex: 1 1 10rem; min-width: 8rem; margin: 0; accent-color: var(--acid); }
+#seek[hidden] { display: none; }
+
+.player-field { display: flex; gap: 0.45rem; align-items: center; color: var(--muted); }
+#seek[hidden] + .player-field { margin-left: auto; }
+
+.player-field input {
+  width: 6.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0.5rem;
+  background: #191b19;
+  color: #ede9dd;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+#seek-time { width: 5.5rem; }
+.player-field input:focus { border-color: var(--acid); }
+.player :disabled { opacity: 0.42; cursor: not-allowed; }
+.player button:disabled:hover { border-color: var(--line); color: inherit; }
+
 .transport {
   display: flex;
   flex-wrap: wrap;
@@ -310,6 +347,7 @@ dialog a { color: var(--acid); }
   .edition-switcher { width: 100%; }
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .slider-grid, .color-grid { grid-template-columns: 1fr; }
+  #seek { flex-basis: 100%; order: -1; }
   .compound-control[open] { grid-column: auto; }
   footer { display: block; }
 }
