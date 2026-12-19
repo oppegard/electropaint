@@ -78,6 +78,15 @@ function offsets(a: RenderSquare[], b: RenderSquare[]): number[] {
   });
 }
 
+function rgb(square: RenderSquare) {
+  const { r, g, b } = square.fillColor;
+  return [r, g, b].map(v => Math.round(v * 255));
+}
+
+function speeds(seed: number, ...changes: [number, number][]): TimelineV1 {
+  return withEvents(changes.map(([tick, value]) => ({ tick, controlId: "speed.value", value })), seed);
+}
+
 describe("IRIX Indy", () => {
   it.each([
     { strands: 1, data: reference, steps: 17517 },
@@ -425,6 +434,154 @@ describe("IRIX Indy", () => {
     expect(looped.engine.renderData()).not.toEqual(show(0, 7).renderData());
     looped.playback.start(looped.engine);
     for (let i = 0; i < 5; i++) looped.engine.step();
+    expect(looped.engine.renderData()).toEqual(show(0, 5).renderData());
+  });
+
+  it("matches IRIX 5.3 square corners after a quarter step and two full steps", () => {
+    const { squares } = runTimeline(speeds(1263906658, [90, 0.25], [91, 1]), 93).renderData();
+    const near = origin(squares[0]!);
+    const far = origin(squares[39]!, [0.2, 0.2, 0]);
+    [-0.70933062, 0.62156213, -0.37059792].forEach((v, i) => expect(near[i]).toBeCloseTo(v, 5));
+    [0.41476787, -0.16834815, 1.42840333].forEach((v, i) => expect(far[i]).toBeCloseTo(v, 5));
+  });
+
+  it("folds lightness across a large downward transition in IRIX 5.3", () => {
+    const run = runTimeline(speeds(683290895, [1442, 0.25], [1443, 1]), 1445);
+    expect(rgb(run.renderData().squares[0]!)).toEqual([243, 214, 255]);
+  });
+
+  it("blends hue along the shorter arc between frames", () => {
+    const squares = show(1263906658, 94).renderData(0.25).squares;
+    expect(rgb(squares[0]!)).toEqual([0, 205, 20]);
+  });
+
+  it.each([
+    { seed: 1263906658, tick: 90, green: [0, 205, 20] },
+    { seed: 1137970187, tick: 384, green: [0, 238, 35] },
+  ])("carries the IRIX 5.3 quarter-step fill through all 40 ages for seed $seed", ({ seed, tick, green }) => {
+    const run = play(speeds(seed, [tick, 0.25], [tick + 1, 1]));
+    const draws: [number, number][] = [];
+    const first = tick + 3;
+    while (run.engine.tick < first + 60) {
+      run.step();
+      run.engine.renderData().squares.forEach((square, age) => {
+        if (rgb(square).every((v, i) => v === green[i])) draws.push([run.engine.tick, age]);
+      });
+    }
+    expect(draws).toEqual(Array.from({ length: 40 }, (_, age) => [first + age, age]));
+    expect(run.engine.captureState().reconstruction).toEqual(show(seed, first + 60).captureState().reconstruction);
+  });
+
+  it("distinguishes whole and half steps at the same hue jump", () => {
+    const half = runTimeline(speeds(1263906658, [90, 0.5], [91, 1]), 93);
+    expect(rgb(show(1263906658, 93).renderData().squares[0]!)).toEqual([81, 204, 0]);
+    expect(rgb(half.renderData().squares[0]!)).toEqual([0, 206, 122]);
+  });
+
+  it("restores speed defaults without discarding the fractional position", () => {
+    const run = runTimeline(withEvents([
+      { tick: 90, controlId: "speed.value", value: 0.2 },
+      { tick: 90, controlId: "speed.mode", value: "wrap" },
+      { tick: 90, controlId: "speed.rate", value: 0.25 },
+      { tick: 91, controlId: "speed.reset", value: true },
+    ], 1263906658), 93);
+    expect(run.captureState().sliders.speed).toEqual(show(1263906658, 0).captureState().sliders.speed);
+    expect(rgb(run.renderData().squares[0]!)).toEqual([0, 205, 20]);
+  });
+
+  it("keeps the previous draw intact at fractional speeds and rounds each advance to single precision", () => {
+    const run = play(speeds(432, [0, 0.1]));
+    for (let i = 0; i < 49; i++) run.step();
+    const previous = run.engine.renderData().squares;
+    run.step();
+    expect(run.engine.renderData(0).squares).toEqual(previous);
+    expect(rgb(run.engine.renderData().squares[0]!)).toEqual([239, 73, 255]);
+    expect(run.engine.tick).toBe(50);
+  });
+
+  it("holds a whole trail position at zero speed while the seeded draws continue", () => {
+    const run = play(speeds(0, [10, 0], [20, 1]));
+    for (let i = 0; i < 10; i++) run.step();
+    const held = run.engine.renderData().squares;
+    for (let i = 0; i < 10; i++) {
+      run.step();
+      expect(run.engine.renderData(0).squares).toEqual(held);
+      expect(run.engine.renderData().squares).toEqual(held);
+    }
+    expect(run.engine.captureState().reconstruction).toEqual(show(0, 20).captureState().reconstruction);
+    run.step();
+    expect(run.engine.renderData().squares).toHaveLength(11);
+  });
+
+  it("moves the trail half a position per step at half speed", () => {
+    const run = play(speeds(0, [10, 0.5]));
+    for (let i = 0; i < 11; i++) run.step();
+    const halfway = run.engine.renderData().squares;
+    const smooth = show(0, 11).renderData(0.5).squares;
+    expect(halfway.slice(1, 10).map(rgb)).toEqual(smooth.slice(1, 10).map(rgb));
+    expect(run.engine.renderData(0).squares).toEqual(show(0, 10).renderData().squares);
+    run.step();
+    expect(run.engine.renderData().squares).toHaveLength(11);
+  });
+
+  it("uses the IRIX 5.3 modulation order when speed itself has a rate", () => {
+    const run = play(withEvents([
+      { tick: 0, controlId: "speed.value", value: 0.5 },
+      { tick: 0, controlId: "speed.rate", value: 0.25 },
+      { tick: 0, controlId: "size.rate", value: 0.2 },
+      { tick: 0, controlId: "zoom.rate", value: 0.01 },
+    ], 432));
+    run.step();
+    expect(run.engine.getControlValue("size.value")).toBeCloseTo(1.3);
+    expect(run.engine.getControlValue("speed.value")).toBe(0.625);
+    expect(run.engine.getControlValue("zoom.value")).toBeCloseTo(0.06625, 6);
+    expect(rgb(run.engine.renderData().squares[0]!)).toEqual([255, 100, 97]);
+    run.step();
+    expect(run.engine.getControlValue("speed.value")).toBe(0.78125);
+    expect(run.engine.getControlValue("size.value")).toBeCloseTo(1.425, 6);
+  });
+
+  it("scales the slider modulation and the manual wheel by speed", () => {
+    const half = (wheel: number) => play(withEvents([
+      { tick: 0, controlId: "speed.value", value: 0.5 },
+      { tick: 0, controlId: "size.rate", value: 0.2 },
+      { tick: 0, controlId: "wheel.value", value: wheel },
+    ], 0));
+    const [turned, still] = [half(2), half(0)];
+    for (let i = 0; i < 4; i++) { turned.step(); still.step(); }
+    expect(turned.engine.getControlValue("size.value")).toBeCloseTo(1.6, 9);
+    expectRoll(turned.engine.renderData().squares, still.engine.renderData().squares, -4);
+  });
+
+  it("draws 127 ages from the 128-slot history between positions", () => {
+    const run = play(withEvents([
+      { tick: 0, controlId: "count.value", value: 127 },
+      { tick: 140, controlId: "speed.value", value: 0.25 },
+      { tick: 141, controlId: "speed.value", value: 1 },
+    ], 0));
+    let newest: RenderSquare[][] = [];
+    for (let i = 0; i < 300; i++) {
+      run.step();
+      if (run.engine.tick === 300 - 126) newest = [run.engine.renderData(), run.engine.renderData(0)].map(d => d.squares);
+    }
+    const oldest = [run.engine.renderData(), run.engine.renderData(0)].map(d => d.squares);
+    for (const [view, squares] of oldest.entries()) {
+      expect(squares).toHaveLength(127);
+      expect(squares[126]!.fillColor).toEqual(newest[view]![0]!.fillColor);
+    }
+  });
+
+  it("starts each loop and replay at a whole position", () => {
+    const timeline = speeds(0, [6, 0.25], [7, 1]);
+    timeline.loop = { enabled: true, startTick: 4, endTick: 10 };
+    const looped = play(timeline);
+    for (let i = 0; i < 9; i++) looped.step();
+    expect(looped.engine.renderData().squares[0]!.fillColor).toEqual(show(0, 10).renderData(0.25).squares[0]!.fillColor);
+    looped.step();
+    expect(looped.engine.tick).toBe(4);
+    expect(looped.engine.renderData()).toEqual(show(0, 4).renderData());
+    looped.playback.start(looped.engine);
+    for (let i = 0; i < 5; i++) looped.step();
     expect(looped.engine.renderData()).toEqual(show(0, 5).renderData());
   });
 });

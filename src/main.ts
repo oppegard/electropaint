@@ -207,7 +207,9 @@ function renderSlider(definition: SliderControlDefinition): HTMLElement {
   const details = document.createElement("details");
   details.className = "compound-control";
   const summary = document.createElement("summary");
-  summary.title = definition.description;
+  summary.title = engine.reconstructionProfile === INDY_PROFILE && definition.id === "speed"
+    ? `Trail advance per tick. The timeline stays at ${activeTimeline.tickRate} Hz. Export keeps the original events.`
+    : definition.description;
   const label = document.createElement("span");
   label.textContent = definition.label;
   const value = document.createElement("output");
@@ -309,9 +311,11 @@ function renderControls(): void {
   togglesSection.className = "control-section toggle-grid";
   slidersSection.className = "control-section slider-grid";
   colorsSection.className = "control-section color-grid";
+  const speedOnly = engine.reconstructionProfile === INDY_PROFILE;
 
   for (const definition of definitions) {
     const control = renderControl(definition);
+    control.inert = speedOnly && definition.id !== "speed";
     if (definition.kind === "puck") puckSection.append(control);
     else if (definition.kind === "toggle") togglesSection.append(control);
     else if (definition.id.startsWith("hue-")
@@ -347,6 +351,10 @@ function handleControl(element: HTMLInputElement | HTMLSelectElement | HTMLButto
   const value = valueFromElement(element);
   if (!engine.apply(controlId, value)) return;
   renderRevision += 1;
+  if (engine.reconstructionProfile === INDY_PROFILE) {
+    syncControls();
+    return;
+  }
   recorder.capture(engine.tick, controlId, value);
   if (recorder.isRecording) hasRecording = true;
   if (playback.isPlaying) {
@@ -421,7 +429,7 @@ function syncControls(): void {
     if (value === undefined) return;
     if (element instanceof HTMLInputElement && element.type === "checkbox") {
       element.checked = value === true;
-    } else if (document.activeElement !== element) {
+    } else if (document.activeElement !== element || engine.reconstructionProfile === INDY_PROFILE) {
       element.value = String(value);
     }
   });
@@ -461,6 +469,7 @@ function startTimeline(timeline: TimelineV1, message?: string): void {
   const isIamralpht = timeline.metadata?.profile === "iamralpht-elektropaintjs";
   const isMello = engine.isMello;
   const isProfile = isIamralpht || isMello;
+  const locksPanel = isProfile && engine.reconstructionProfile !== INDY_PROFILE;
   mirrorButton.hidden = !isMello;
   if (isMello) {
     sessionSelect.value = timeline.metadata?.profile === INDY_PROFILE ? "mello" : "opengl";
@@ -475,9 +484,9 @@ function startTimeline(timeline: TimelineV1, message?: string): void {
       : timeline.metadata?.title ?? "Imported timeline";
   }
   renderControls();
-  controlsRoot.inert = isProfile;
-  controlsRoot.setAttribute("aria-disabled", String(isProfile));
-  controlPanel.classList.toggle("session-locked", isProfile);
+  controlsRoot.inert = locksPanel;
+  controlsRoot.setAttribute("aria-disabled", String(locksPanel));
+  controlPanel.classList.toggle("session-locked", locksPanel);
   setStatus(message ?? (reducedMotion
     ? isMello
       ? "Reduced motion is enabled. The mello script is paused on its initial frame. Press M to switch looks."

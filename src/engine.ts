@@ -135,9 +135,9 @@ export function advanceSlider(
   slider.value = clamp(slider.value, slider.lower, slider.upper);
 }
 
-// IRIX Indy reads these sliders with its own defaults and the native size range.
+const INDY_MODULATION_ORDER = ["size", "arm", "wheel", "count", "speed", "zoom"] as const;
 const INDY_SLIDERS: ReadonlyMap<string, SliderControlDefinition> = new Map(
-  (["count", "size", "zoom", "wheel", "arm"] as const).map((id) => {
+  INDY_MODULATION_ORDER.map((id) => {
     const definition = definitionById(id);
     if (definition?.kind !== "slider") throw new Error(`Slider ${id} is undefined`);
     return [id, {
@@ -235,14 +235,18 @@ export class ElectropaintEngine {
   step(): void {
     if (this.reconstruction instanceof IndyReconstruction) {
       const manual = (id: IndyOverride) => (this.indyOverrides.has(id) ? this.slider(id).value : undefined);
-      this.reconstruction.step({
+      const pose = {
         count: this.slider("count").value,
         size: this.slider("size").value,
         zoom: this.slider("zoom").value,
         wheel: manual("wheel"),
         arm: manual("arm"),
-      });
-      for (const definition of INDY_SLIDERS.values()) advanceSlider(this.slider(definition.id), definition, 1);
+      };
+      const speed = this.slider("speed");
+      for (const definition of INDY_SLIDERS.values()) {
+        advanceSlider(this.slider(definition.id), definition, speed.value);
+      }
+      this.reconstruction.step({ ...pose, speed: speed.value });
       this.tick += 1;
       return;
     }
@@ -338,9 +342,9 @@ export class ElectropaintEngine {
     if (definition.kind === "slider") {
       const state = this.sliders.get(baseId);
       if (!state) return false;
-      if (field === "reset" && override) {
+      if (field === "reset" && (override || (indy && baseId === "speed"))) {
         Object.assign(state, defaultSliderState(definition));
-        this.indyOverrides.delete(override);
+        if (override) this.indyOverrides.delete(override);
         return true;
       }
       if (field === "reset") {

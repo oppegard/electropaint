@@ -143,7 +143,38 @@ precision and truncate the rotations to tenths of a degree. Each step
 uses the previous square’s pose with the updated wheel and outline flag.
 For runs past 2²⁴ steps, the ports keep phase deadlines in double precision
 so the schedule can still distinguish consecutive steps.
-The renderer draws up to 40 squares per strand, newest first.
+The default trail has 40 squares per strand, newest first.
+
+### Speed and color in IRIX 5.3
+
+The web Indy clock runs at 36 ticks per second. On each tick the seeded
+controls choose or approach their targets. The **spd** slider sets how far
+the trail advances on that tick. Its default is 1. At 0.5 the trail advances
+one whole pose every two ticks. At 0 the trail stops advancing, but the
+script and timeline events still run. At a fractional position the newest
+square can still change as the script updates its target.
+
+The IRIX 5.3 executable adds speed to a fractional position. When it
+crosses 1, it advances the trail, spin and flip and keeps the remainder.
+The wheel turns in proportion to speed. Returning speed to 1 preserves
+the fraction. Replay starts at a whole pose. The web player also smooths
+between ticks for display. That smoothing never changes the stored fraction.
+
+When `speed.rate` is active, update order matters. Of the six controls
+used by the web player, IRIX 5.3 updates size, arm, wheel and count first.
+It then updates speed. Zoom and the trail advance use the new speed on
+that same tick. All slider rates scale with speed, including the rate for
+speed itself. At zero, use **spd**, a `speed.value` event or a
+`speed.reset` event to start advancing again.
+
+The drawing routine normalizes hue to one turn. It then calls
+`foldtwixt` for both hue and lightness (at `0x411bd4` and `0x411c3c` in
+the 5.3 executable). If the endpoints differ by more than half a unit,
+it adds 1 to the smaller endpoint before blending. This can produce a
+green fill between two targets that both lie outside the green range.
+The Mac and web renderers use this rule for fractional samples.
+
+### Checking the strands and fixtures
 
 In [quad mode][quad], each history entry produces four copies. In local
 coordinates the renderer draws the square as is, then reflects the y
