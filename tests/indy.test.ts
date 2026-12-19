@@ -4,11 +4,78 @@ import { INDY_PROFILE, indySeed } from "../src/indy";
 import { transformPoint } from "../src/math";
 import { indyReconstructionForMode } from "../src/reconstructed";
 import { runTimeline, TimelinePlayback, validateTimeline } from "../src/timeline";
+import type { RenderSquare, TimelineEventV1, TimelineV1 } from "../src/types";
 import quadReference from "./fixtures/indy-quad.csv?raw";
 import reference from "./fixtures/indy.csv?raw";
 
 function show(seed: number, steps: number) {
   return runTimeline(indyReconstructionForMode("iris-gt", seed), steps);
+}
+
+function withEvents(events: TimelineEventV1[], seed = 747693121): TimelineV1 {
+  return { ...indyReconstructionForMode("iris-gt", seed), events };
+}
+
+function play(timeline: TimelineV1) {
+  const engine = new ElectropaintEngine();
+  const playback = new TimelinePlayback(timeline);
+  playback.start(engine);
+  return {
+    engine,
+    playback,
+    step() {
+      playback.beforeStep(engine);
+      engine.step();
+      playback.afterStep(engine);
+    },
+  };
+}
+
+function origin(square: RenderSquare, point: [number, number, number] = [0, 0, 0]) {
+  return transformPoint(square.model, point);
+}
+
+function side(square: RenderSquare): number {
+  const [a, b] = [origin(square), origin(square, [1, 0, 0])];
+  return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+}
+
+// The distance each square moved along the trail axis relative to the default spacing.
+function depthShifts(squares: RenderSquare[], reference: RenderSquare[]): number[] {
+  return squares.map((square, age) => {
+    const shifts = ([[0, 0, 0], [0.2, 0.2, 0]] as const).map((point) => {
+      const [a, b] = [origin(square, [...point]), origin(reference[age]!, [...point])];
+      return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    });
+    shifts[1]!.forEach((value, axis) => expect(value).toBeCloseTo(shifts[0]![axis]!, 9));
+    return Math.hypot(...shifts[0]!);
+  });
+}
+
+// The roll about the x axis that carries each square of b onto the matching square of a.
+function rolls(a: RenderSquare[], b: RenderSquare[]): number[] {
+  expect(a).toHaveLength(b.length);
+  return a.flatMap((square, age) => {
+    const [p, q] = [origin(square), origin(b[age]!)];
+    expect(p[0]).toBeCloseTo(q[0], 9);
+    if (Math.hypot(q[1], q[2]) < 0.05) return [];
+    const degrees = (Math.atan2(p[2], p[1]) - Math.atan2(q[2], q[1])) * 180 / Math.PI;
+    return [((degrees % 360) + 540) % 360 - 180];
+  });
+}
+
+// Truncating each angle to 0.1 degree at pose storage can move a difference by up to 0.1.
+function expectRoll(a: RenderSquare[], b: RenderSquare[], degrees: number) {
+  const found = rolls(a, b);
+  expect(found.length).toBeGreaterThan(0);
+  for (const roll of found) expect(Math.abs(((roll - degrees) % 360 + 540) % 360 - 180)).toBeLessThan(0.1 + 1e-6);
+}
+
+function offsets(a: RenderSquare[], b: RenderSquare[]): number[] {
+  return a.map((square, age) => {
+    const [p, q] = [origin(square), origin(b[age]!)];
+    return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  });
 }
 
 describe("IRIX Indy", () => {
@@ -114,5 +181,250 @@ describe("IRIX Indy", () => {
       expect(validateTimeline({ ...timeline, metadata: { profile: INDY_PROFILE, seed } }).ok).toBe(false);
     }
     expect(validateTimeline({ ...timeline, tickRate: 60 }).ok).toBe(false);
+  });
+
+  it("plays size, zoom and count events from a TimelineV1 file", () => {
+    const result = validateTimeline(JSON.parse(`{
+      "version": 1, "mode": "iris-gt", "tickRate": 36, "compatibilityPolicy": "corrected",
+      "metadata": { "profile": "irix-indy", "seed": 747693121 },
+      "loop": { "enabled": false, "startTick": 0, "endTick": 100 },
+      "events": [
+        { "tick": 0, "controlId": "count.value", "value": 12.9 },
+        { "tick": 50, "controlId": "size.value", "value": 2.4 },
+        { "tick": 60, "controlId": "count.value", "value": 127 }
+      ]
+    }`));
+    if (!result.ok) throw new Error(result.error);
+    const run = play(result.timeline);
+    for (let i = 0; i < 60; i++) run.step();
+    const { squares } = run.engine.renderData();
+    expect(squares).toHaveLength(12);
+    expect(squares.map(side).map(v => Number(v.toFixed(9)))).toEqual([...Array(10).fill(2.4), 1.2, 1.2]);
+    expect(side(run.engine.renderData(0.5).squares[9]!)).toBeCloseTo(1.8, 9);
+    run.step();
+    expect(run.engine.renderData().squares).toHaveLength(61);
+  });
+
+  it("centers the trail on its visible spacing and carries zoom through history", () => {
+    const steps = 100;
+    const varying = runTimeline(withEvents([{ tick: 0, controlId: "zoom.rate", value: 0.001 }]), steps);
+    const zoom = (age: number) => 0.06 + 0.001 * (steps - 1 - age);
+    const ages = Array.from({ length: 40 }, (_, age) => age);
+    const centered = -ages.reduce((sum, age) => sum + zoom(age), 0) / 2;
+    const expected = ages.map(age => Math.abs(centered + ages.slice(0, age).reduce((sum, a) => sum + zoom(a), 0)
+      - (-0.03 * 40 + 0.06 * age)));
+    const shifts = depthShifts(varying.renderData().squares, runTimeline(withEvents([]), steps).renderData().squares);
+    shifts.forEach((shift, age) => expect(shift).toBeCloseTo(expected[age]!, 9));
+
+    const growing = runTimeline(withEvents([{ tick: 0, controlId: "zoom.value", value: 0.2 }]), 10);
+    const growingShifts = depthShifts(growing.renderData(0.25).squares, show(747693121, 10).renderData(0.25).squares);
+    growingShifts.forEach((shift, age) => expect(shift).toBeCloseTo(Math.abs(0.14 * (age - 9.25 / 2)), 9));
+  });
+
+  it("bounces size across the native IRIS GL range", () => {
+    const run = play(withEvents([
+      { tick: 0, controlId: "size.upper", value: 1.8 },
+      { tick: 0, controlId: "size.rate", value: 0.2 },
+    ]));
+    const values: number[] = [];
+    for (let i = 0; i < 300; i++) {
+      values.push(run.engine.getControlValue("size.value") as number);
+      run.step();
+      expect(side(run.engine.renderData().squares[0]!)).toBeCloseTo(values[i]!, 9);
+    }
+    expect(values[1]! - values[0]!).toBeCloseTo(0.036, 12);
+    for (let i = 0; i < 200; i++) expect(values[i + 100]).toBeCloseTo(values[i]!, 9);
+    expect(Math.min(...values)).toBeLessThan(0.036);
+    expect(Math.max(...values)).toBeLessThanOrEqual(1.8);
+  });
+
+  it("leaves the seeded motion unchanged when the sliders move", () => {
+    const plain = play(withEvents([]));
+    const moved = play(withEvents([
+      { tick: 0, controlId: "count.value", value: 90 },
+      { tick: 0, controlId: "size.rate", value: 1 },
+      { tick: 0, controlId: "zoom.rate", value: 0.01 },
+    ]));
+    for (let i = 0; i < 400; i++) {
+      plain.step();
+      moved.step();
+      const color = (s: RenderSquare) => [s.fillColor, s.outline];
+      expect(moved.engine.renderData().squares.slice(0, 40).map(color))
+        .toEqual(plain.engine.renderData().squares.map(color));
+    }
+    expect(moved.engine.captureState().reconstruction).toEqual(plain.engine.captureState().reconstruction);
+  });
+
+  it("restores the Indy sliders on automatic loops and replay", () => {
+    const timeline = withEvents([
+      { tick: 0, controlId: "zoom.rate", value: 0.01 },
+      { tick: 2, controlId: "size.value", value: 2 },
+      { tick: 5, controlId: "count.value", value: 3 },
+    ], 0);
+    timeline.loop = { enabled: true, startTick: 4, endTick: 8 };
+    const result = validateTimeline(JSON.parse(JSON.stringify(timeline)));
+    if (!result.ok) throw new Error(result.error);
+    const run = play(result.timeline);
+    for (let i = 0; i < 7; i++) run.step();
+    expect(run.engine.renderData().squares).toHaveLength(3);
+    run.step();
+    const replay = runTimeline(result.timeline, 4);
+    expect(run.engine.tick).toBe(4);
+    expect(run.engine.renderData()).toEqual(replay.renderData());
+    expect(run.engine.captureState().sliders).toEqual(replay.captureState().sliders);
+    run.playback.start(run.engine);
+    expect(["count", "size", "zoom"].map(id => run.engine.getControlValue(`${id}.value`))).toEqual([40, 1.2, 0.06]);
+    expect(run.engine.getControlValue("size.lower")).toBe(0);
+  });
+
+  it("draws 127 ages from the wrapped 128-slot history", () => {
+    const run = play(withEvents([{ tick: 0, controlId: "count.value", value: 127 }]));
+    const color = (s: RenderSquare) => s.fillColor;
+    let newest: RenderSquare[][] = [];
+    for (let i = 0; i < 300; i++) {
+      run.step();
+      if (run.engine.tick === 300 - 126) newest = [run.engine.renderData(), run.engine.renderData(0.5)].map(d => d.squares);
+    }
+    const oldest = [run.engine.renderData(), run.engine.renderData(0.5)].map(d => d.squares);
+    for (const [view, squares] of oldest.entries()) {
+      expect(squares).toHaveLength(127);
+      expect(color(squares[126]!)).toEqual(color(newest[view]![0]!));
+    }
+  });
+
+  it("turns the whole form by the manual wheel in degrees per step", () => {
+    const plain = play(withEvents([]));
+    const zero = play(withEvents([{ tick: 100, controlId: "wheel.value", value: 0 }]));
+    const turned = play(withEvents([
+      { tick: 100, controlId: "wheel.value", value: 0 },
+      { tick: 110, controlId: "wheel.value", value: 2 },
+      { tick: 120, controlId: "wheel.value", value: -3 },
+    ]));
+    const rated = play(withEvents([{ tick: 100, controlId: "wheel.rate", value: 0.5 }]));
+    let rateTurn = 0;
+    for (let tick = 0; tick < 140; tick++) {
+      const rate = rated.engine.getControlValue("wheel.value") as number;
+      for (const run of [plain, zero, turned, rated]) run.step();
+      if (tick >= 100) rateTurn -= rate;
+      const expected = tick < 110 ? 0 : tick < 120 ? -2 * (tick - 109) : -20 + 3 * (tick - 119);
+      const zeroSquares = zero.engine.renderData().squares;
+      expectRoll(turned.engine.renderData().squares, zeroSquares, expected);
+      expectRoll(rated.engine.renderData().squares, zeroSquares, rateTurn);
+      if (tick < 100) expect(zero.engine.renderData()).toEqual(plain.engine.renderData());
+    }
+    expect(rateTurn).toBeCloseTo(-0.5 * 39 * 40 / 2, 9);
+    // An explicit zero holds the angle while the seeded wheel keeps turning.
+    expect(zero.engine.renderData()).not.toEqual(plain.engine.renderData());
+    expect(rolls(zero.engine.renderData().squares, plain.engine.renderData().squares)[0]).not.toBeCloseTo(0, 1);
+    // Between steps the turn interpolates from the previous pose.
+    expectRoll(turned.engine.renderData(0.5).squares, zero.engine.renderData(0.5).squares, -20 + 3 * 20 - 1.5);
+  });
+
+  it("returns the wheel to the continuing seeded angle on reset", () => {
+    const plain = play(withEvents([]));
+    const turned = play(withEvents([
+      { tick: 100, controlId: "wheel.value", value: 7 },
+      { tick: 100, controlId: "wheel.rate", value: 1 },
+      { tick: 120, controlId: "wheel.reset", value: true },
+    ]));
+    for (let i = 0; i < 121; i++) {
+      plain.step();
+      turned.step();
+    }
+    expect(turned.engine.renderData()).toEqual(plain.engine.renderData());
+    expect(turned.engine.renderData(0.5)).not.toEqual(plain.engine.renderData(0.5));
+    expect(["value", "lower", "upper", "rate", "mode", "sense"].map(f => turned.engine.getControlValue(`wheel.${f}`)))
+      .toEqual([0, -60, 60, 0, "bounce", 1]);
+    plain.step();
+    turned.step();
+    expect(turned.engine.renderData(0.5)).toEqual(plain.engine.renderData(0.5));
+  });
+
+  it("places the manual arm on new poses only", () => {
+    const at = (value: number) => runTimeline(withEvents([{ tick: 100, controlId: "arm.value", value }]), 110);
+    const [plain, near, far] = [show(747693121, 110), at(1), at(2.5)];
+    const squares = (engine: ElectropaintEngine, fraction = 1) => engine.renderData(fraction).squares;
+    expect(squares(near).slice(10)).toEqual(squares(plain).slice(10));
+    offsets(squares(near).slice(0, 10), squares(plain)).forEach(offset => expect(offset).toBeGreaterThan(0));
+    offsets(squares(far), squares(near)).forEach((offset, age) => expect(offset).toBeCloseTo(age < 10 ? 1.5 : 0, 9));
+    offsets(squares(far, 0.5), squares(near, 0.5))
+      .forEach((offset, age) => expect(offset).toBeCloseTo(age < 9 ? 1.5 : age === 9 ? 0.75 : 0, 9));
+  });
+
+  it("bounces a manual arm rate across 0..3 and resets it completely", () => {
+    const held = play(withEvents([{ tick: 50, controlId: "arm.value", value: 0 }]));
+    const swept = play(withEvents([
+      { tick: 50, controlId: "arm.rate", value: 0.25 },
+      { tick: 115, controlId: "arm.reset", value: true },
+    ]));
+    const plain = play(withEvents([]));
+    const values: number[] = [];
+    for (let tick = 0; tick < 90; tick++) {
+      if (tick >= 50) values.push(swept.engine.getControlValue("arm.value") as number);
+      for (const run of [held, swept, plain]) run.step();
+    }
+    expect(values).toEqual(values.map((_, i) => 3 - Math.abs(3 - (0.25 * i) % 6)));
+    offsets(swept.engine.renderData().squares, held.engine.renderData().squares)
+      .forEach((offset, age) => expect(offset).toBeCloseTo(values[39 - age]!, 9));
+    while (swept.engine.tick < 115) for (const run of [swept, plain]) run.step();
+    expect(swept.engine.getControlValue("arm.sense")).toBe(-1);
+    for (const run of [swept, plain]) run.step();
+    expect(["value", "lower", "upper", "rate", "mode", "sense"].map(f => swept.engine.getControlValue(`arm.${f}`)))
+      .toEqual([0, 0, 3, 0, "bounce", 1]);
+    const [after, seeded] = [swept, plain].map(run => run.engine.renderData().squares.slice(0, 2));
+    expect(after![0]).toEqual(seeded![0]);
+    expect(after![1]).not.toEqual(seeded![1]);
+  });
+
+  it("keeps the seeded draws and colors under manual wheel and arm", () => {
+    const plain = play(withEvents([]));
+    const bounded = play(withEvents([
+      { tick: 0, controlId: "arm.upper", value: 1.4 },
+      { tick: 0, controlId: "arm.mode", value: "wrap" },
+      { tick: 0, controlId: "wheel.lower", value: 10 },
+    ]));
+    const moved = play(withEvents([
+      { tick: 10, controlId: "wheel.value", value: 3 },
+      { tick: 20, controlId: "arm.rate", value: 0.3 },
+      { tick: 200, controlId: "wheel.reset", value: true },
+      { tick: 300, controlId: "arm.reset", value: true },
+    ]));
+    const color = (s: RenderSquare) => [s.fillColor, s.outline];
+    for (let i = 0; i < 400; i++) {
+      for (const run of [plain, bounded, moved]) run.step();
+      expect(bounded.engine.renderData()).toEqual(plain.engine.renderData());
+      expect(moved.engine.renderData().squares.map(color)).toEqual(plain.engine.renderData().squares.map(color));
+    }
+    expect(moved.engine.renderData()).toEqual(plain.engine.renderData());
+    expect(moved.engine.captureState().reconstruction).toEqual(plain.engine.captureState().reconstruction);
+  });
+
+  it("starts the wheel and arm automatic on replay and loops", () => {
+    const manual = (tick: number) => [
+      { tick, controlId: "wheel.value", value: 2 },
+      { tick, controlId: "arm.value", value: 1.5 },
+    ];
+    const early = withEvents(manual(2), 0);
+    early.loop = { enabled: true, startTick: 4, endTick: 8 };
+    const run = play(early);
+    for (let i = 0; i < 8; i++) run.step();
+    expect(run.engine.tick).toBe(4);
+    expect(run.engine.renderData()).toEqual(runTimeline(early, 4).renderData());
+
+    const late = withEvents(manual(6), 0);
+    late.loop = { enabled: true, startTick: 4, endTick: 10 };
+    const looped = play(late);
+    for (let i = 0; i < 10; i++) looped.step();
+    expect(looped.engine.tick).toBe(4);
+    expect(looped.engine.renderData()).toEqual(show(0, 4).renderData());
+    looped.step();
+    looped.step();
+    expect(looped.engine.renderData()).toEqual(show(0, 6).renderData());
+    looped.step();
+    expect(looped.engine.renderData()).toEqual(runTimeline(late, 7).renderData());
+    expect(looped.engine.renderData()).not.toEqual(show(0, 7).renderData());
+    looped.playback.start(looped.engine);
+    for (let i = 0; i < 5; i++) looped.engine.step();
+    expect(looped.engine.renderData()).toEqual(show(0, 5).renderData());
   });
 });

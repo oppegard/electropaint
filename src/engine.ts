@@ -1,4 +1,4 @@
-import { IndyReconstruction, INDY_PROFILE, isIndySeed } from "./indy";
+import { IndyReconstruction, INDY_PROFILE, INDY_SETTINGS, INDY_SIZE_MIN, isIndySeed } from "./indy";
 import {
   CONTROL_DEFINITIONS,
   controlsForMode,
@@ -135,6 +135,23 @@ export function advanceSlider(
   slider.value = clamp(slider.value, slider.lower, slider.upper);
 }
 
+// IRIX Indy reads these sliders with its own defaults and the native size range.
+const INDY_SLIDERS: ReadonlyMap<string, SliderControlDefinition> = new Map(
+  (["count", "size", "zoom", "wheel", "arm"] as const).map((id) => {
+    const definition = definitionById(id);
+    if (definition?.kind !== "slider") throw new Error(`Slider ${id} is undefined`);
+    return [id, {
+      ...definition,
+      defaultValue: INDY_SETTINGS[id] ?? definition.defaultValue,
+      min: id === "size" ? INDY_SIZE_MIN : definition.min,
+    }];
+  }),
+);
+
+// Indy keeps its seeded motion for these until a value or rate event takes manual control.
+type IndyOverride = "wheel" | "arm";
+const isIndyOverride = (id: string): id is IndyOverride => id === "wheel" || id === "arm";
+
 function matrixForSample(
   chain: Mat4,
   x: number,
@@ -174,6 +191,7 @@ export class ElectropaintEngine {
   private activeChannel = 0;
   private puck = { x: 0, y: 0 };
   private sliders = new Map<string, ModulatedSliderState>();
+  private indyOverrides = new Set<IndyOverride>();
   private values = new Map<string, number | boolean>();
   private history: HistorySample[] = Array.from({ length: HISTORY_LENGTH }, emptySample);
   private reconstruction: IamralphtReconstruction | MelloReconstruction | IndyReconstruction | null = null;
@@ -200,6 +218,7 @@ export class ElectropaintEngine {
     this.activeChannel = 0;
     this.puck = { x: 0, y: 0 };
     this.sliders.clear();
+    this.indyOverrides.clear();
     this.values.clear();
     this.history = Array.from({ length: HISTORY_LENGTH }, emptySample);
     this.reconstruction = null;
@@ -214,6 +233,19 @@ export class ElectropaintEngine {
   }
 
   step(): void {
+    if (this.reconstruction instanceof IndyReconstruction) {
+      const manual = (id: IndyOverride) => (this.indyOverrides.has(id) ? this.slider(id).value : undefined);
+      this.reconstruction.step({
+        count: this.slider("count").value,
+        size: this.slider("size").value,
+        zoom: this.slider("zoom").value,
+        wheel: manual("wheel"),
+        arm: manual("arm"),
+      });
+      for (const definition of INDY_SLIDERS.values()) advanceSlider(this.slider(definition.id), definition, 1);
+      this.tick += 1;
+      return;
+    }
     if (this.reconstruction) {
       this.reconstruction.step();
       this.tick += 1;
@@ -297,12 +329,20 @@ export class ElectropaintEngine {
     const separator = controlId.lastIndexOf(".");
     const baseId = separator < 0 ? controlId : controlId.slice(0, separator);
     const field = separator < 0 ? "" : controlId.slice(separator + 1);
-    const definition = definitionById(baseId);
-    if (!definition || !definition.modes.includes(this.mode)) return false;
+    const control = definitionById(baseId);
+    if (!control || !control.modes.includes(this.mode)) return false;
+    const indy = this.reconstruction instanceof IndyReconstruction;
+    const definition = indy ? INDY_SLIDERS.get(baseId) ?? control : control;
+    const override = indy && isIndyOverride(baseId) ? baseId : undefined;
 
     if (definition.kind === "slider") {
       const state = this.sliders.get(baseId);
       if (!state) return false;
+      if (field === "reset" && override) {
+        Object.assign(state, defaultSliderState(definition));
+        this.indyOverrides.delete(override);
+        return true;
+      }
       if (field === "reset") {
         state.lower = definition.min;
         state.upper = definition.max;
@@ -331,6 +371,7 @@ export class ElectropaintEngine {
       } else if (field === "rate") {
         state.rate = clamp(value, 0, (definition.max - definition.min) / 2);
       } else return false;
+      if (override && (field === "value" || field === "rate")) this.indyOverrides.add(override);
       return true;
     }
 
@@ -373,6 +414,8 @@ export class ElectropaintEngine {
     if (profile === INDY_PROFILE) {
       if (!isIndySeed(seed)) throw new Error("IRIX Indy requires a 32-bit seed.");
       this.reconstruction = new IndyReconstruction(seed);
+      this.indyOverrides.clear();
+      for (const definition of INDY_SLIDERS.values()) this.sliders.set(definition.id, defaultSliderState(definition));
       return;
     }
     if (profile === IAMRALPHT_PROFILE) this.reconstruction = new IamralphtReconstruction();
