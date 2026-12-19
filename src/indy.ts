@@ -7,6 +7,22 @@ import type { CompatibilityPolicy, ElectropaintMode, RenderData, RenderSquare } 
 export const INDY_PROFILE = "irix-indy";
 const f32 = Math.fround;
 
+// The control panel values sampled by one IRIS GL step.
+export interface IndySettings {
+  readonly count: number;
+  readonly size: number;
+  readonly zoom: number;
+  readonly speed?: number;
+  // Manual wheel and arm sliders. Undefined leaves the seeded motion in control.
+  readonly wheel?: number;
+  readonly arm?: number;
+}
+
+const DEFAULT_SPEED = 1;
+export const INDY_SETTINGS: IndySettings = { count: MELLO_VISIBLE_COUNT, size: 1.2, zoom: 0.06, speed: DEFAULT_SPEED };
+// IRIS GL's size slider starts at 0; the live slider keeps its 0.1 floor.
+export const INDY_SIZE_MIN = 0;
+
 export function isIndySeed(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
 }
@@ -32,13 +48,38 @@ interface Pose {
   spin: number;
   flip: number;
   twist: number;
-  wheel: number;
   hue: number;
   light: number;
   outline: boolean;
+  size: number;
+  zoom: number;
+}
+
+interface TrailFrame {
+  cursor: number;
+  phase: number;
+  count: number;
+  wheel: number;
+  endpoint: Pose;
 }
 
 const angle = (degrees: number) => Math.trunc(degrees * 10) / 10;
+const emptyPose: Pose = {
+  arm: 0, wrist: 0, spin: 0, flip: 0, twist: 0, hue: 0, light: 0, outline: false, size: 0, zoom: 0,
+};
+
+function blendPose(a: Pose, b: Pose, t: number): Pose {
+  if (t === 0) return a;
+  if (t === 1) return b;
+  return {
+    arm: twixt(b.arm, a.arm, t), wrist: twixt(b.wrist, a.wrist, t),
+    spin: foldTwixt(b.spin, a.spin, t, 360), flip: foldTwixt(b.flip, a.flip, t, 360),
+    twist: twixt(b.twist, a.twist, t), outline: a.outline,
+    hue: foldTwixt(b.hue % 1, a.hue % 1, t, 1), light: foldTwixt(b.light, a.light, t, 1),
+    size: twixt(b.size, a.size, t), zoom: twixt(b.zoom, a.zoom, t),
+  };
+}
+
 const mirrors = [scaling(1, 1, 1), scaling(1, -1, 1), scaling(-1, 1, 1), scaling(-1, -1, 1)];
 
 export class IndyReconstruction {
@@ -54,14 +95,16 @@ export class IndyReconstruction {
     hue: control(0.544053, 1.295, 60, 1.01),
     light: control(0, 1, 80, 0.5),
   };
-  private readonly poses: Pose[] = [];
+  private readonly history: Pose[] = [];
+  private current: TrailFrame = { cursor: 0, phase: 0, count: 0, wheel: 0, endpoint: emptyPose };
+  private previous = this.current;
   private readonly flipPhase = { deadline: 1, nextFast: false };
   private readonly spinPhase = { deadline: 1, nextFast: false };
   private random: bigint;
   private steps = 0;
   private spin = 0;
   private flip = 0;
-  private wheel = 0;
+  private seededWheel = 0;
   private single = true;
 
   constructor(private readonly seed: number) {
@@ -108,24 +151,60 @@ export class IndyReconstruction {
     }
   }
 
-  step(): void {
+  private pose(settings: IndySettings): Pose {
     const c = this.controls;
-    const { spin, flip } = this;
-    const arm = c.arm.value, wrist = c.wrist.value, twist = angle(c.twist.value);
-    const hue = c.hue.value, light = c.light.value;
+    return {
+      arm: settings.arm ?? c.arm.value, wrist: c.wrist.value, twist: c.twist.value,
+      spin: this.spin, flip: this.flip, hue: c.hue.value, light: c.light.value,
+      size: settings.size, zoom: settings.zoom, outline: c.outline.value > 0.5,
+    };
+  }
+
+  step(settings: IndySettings = INDY_SETTINGS): void {
+    const c = this.controls;
+    const speed = f32(settings.speed ?? DEFAULT_SPEED);
+    let { cursor, phase } = this.current;
+    phase = f32(phase + speed);
+    const entering = phase >= 1 ? this.pose(settings) : undefined;
     this.changePhase(this.flipPhase, "flip");
     this.changePhase(this.spinPhase, "spin");
     for (const actuator of Object.values(c)) this.advance(actuator);
-    this.wheel = f32(this.wheel - c.wheel.value) % 360;
-    this.spin = f32(spin + c.spin.value) % 360;
-    this.flip = f32(flip + c.flip.value) % 360;
-    // The new wheel and outline apply to the preceding history sample.
-    this.poses[this.steps % MELLO_HISTORY_LENGTH] = {
-      arm, wrist, twist, hue, light, wheel: angle(this.wheel), outline: c.outline.value > 0.5,
-      spin: angle(f32(this.spin - spin) > 180 ? f32(spin + 360) : spin),
-      flip: angle(f32(this.flip - flip) > 180 ? f32(flip + 360) : flip),
-    };
+    this.seededWheel = f32(this.seededWheel - f32(c.wheel.value * speed)) % 360;
+    const wheel = settings.wheel === undefined
+      ? this.seededWheel : f32(this.current.wheel - settings.wheel * speed) % 360;
+    if (entering) {
+      phase--;
+      this.spin = f32(this.spin + c.spin.value) % 360;
+      this.flip = f32(this.flip + c.flip.value) % 360;
+      entering.outline = c.outline.value > 0.5;
+      if (f32(this.spin - entering.spin) > 180) entering.spin = f32(entering.spin + 360);
+      if (f32(this.flip - entering.flip) > 180) entering.flip = f32(entering.flip + 360);
+      this.history[cursor % MELLO_HISTORY_LENGTH] = entering;
+      cursor++;
+    }
+    const limit = Math.trunc(Math.min(MELLO_HISTORY_LENGTH - 1, Math.max(1, settings.count)));
+    const count = Math.min(limit, cursor + Math.ceil(phase));
+    this.previous = this.current;
+    this.current = { cursor, phase, count, wheel, endpoint: this.pose(settings) };
     this.steps++;
+  }
+
+  private sample(frame: TrailFrame, age: number): Pose {
+    const index = frame.cursor - age - 1;
+    const older = index < 0 ? emptyPose : this.history[index % MELLO_HISTORY_LENGTH]!;
+    const newer = age === 0 ? frame.endpoint : this.history[(index + 1) % MELLO_HISTORY_LENGTH]!;
+    const p = blendPose(older, newer, frame.phase);
+    return { ...p, spin: angle(f32(p.spin)), flip: angle(f32(p.flip)), twist: angle(f32(p.twist)) };
+  }
+
+  private displayPose(age: number, t: number): Pose {
+    if (t === 0) return this.sample(this.previous, age);
+    const p = this.sample(this.current, age);
+    if (t === 1) return p;
+    if (age >= this.previous.cursor + this.previous.phase) {
+      return { ...p, size: p.size * t, zoom: p.zoom * t };
+    }
+    return blendPose(this.sample(this.previous, age), p, t);
   }
 
   get shippedLook(): boolean {
@@ -141,33 +220,17 @@ export class IndyReconstruction {
     return { seed: this.seed, steps: this.steps, single: this.single, random: Number(this.random) };
   }
 
-  private sample(age: number, t: number): Pose {
-    const i = this.steps - age - 1;
-    const b = this.poses[i % MELLO_HISTORY_LENGTH]!;
-    if (!i || t >= 1) return b;
-    const a = this.poses[(i - 1) % MELLO_HISTORY_LENGTH]!;
-    if (t === 0) return a;
-    return {
-      arm: twixt(b.arm, a.arm, t), wrist: twixt(b.wrist, a.wrist, t),
-      spin: foldTwixt(b.spin, a.spin, t, 360), flip: foldTwixt(b.flip, a.flip, t, 360),
-      twist: twixt(b.twist, a.twist, t), wheel: foldTwixt(b.wheel, a.wheel, t, 360),
-      hue: twixt(b.hue, a.hue, t), light: twixt(b.light, a.light, t), outline: a.outline,
-    };
-  }
-
   renderData(mode: ElectropaintMode, compatibilityPolicy: CompatibilityPolicy, tick: number, fraction = 1): RenderData {
     const squares: RenderSquare[] = [];
-    const t = Math.min(1, Math.max(0, fraction));
-    const count = Math.min(this.steps, MELLO_VISIBLE_COUNT);
-    const growing = this.steps > 1 && this.steps <= MELLO_VISIBLE_COUNT;
-    const wheel = rotationX(count ? this.sample(0, t).wheel : 0);
-    let z = -0.03 * (count - (growing ? 1 - t : 0));
+    const t = this.steps <= 1 ? 1 : Math.min(1, Math.max(0, fraction));
+    const count = t === 0 ? this.previous.count : this.current.count;
+    const poses = Array.from({ length: count }, (_, age) => this.displayPose(age, t));
+    const before = angle(this.previous.wheel), after = angle(this.current.wheel);
+    const wheel = rotationX(t === 1 ? after : t === 0 ? before : foldTwixt(after, before, t, 360));
+    let z = -poses.reduce((sum, p) => sum + p.zoom, 0) / 2;
     let turn = 0;
-    for (let age = 0; age < count; age++) {
-      const born = growing && age === count - 1;
-      if (born && !t) break;
-      const p = this.sample(age, t);
-      const size = 1.2 * (born ? t : 1);
+    for (const p of poses) {
+      const size = p.size;
       const chain = multiply(multiply(wheel, translation(0, 0, z)), rotationZ(turn));
       let local = multiply(rotationZ(p.spin), translation(0, p.arm, 0));
       local = multiply(local, rotationY(p.flip));
@@ -185,7 +248,7 @@ export class IndyReconstruction {
         if (this.single) break;
       }
       turn += p.twist + (this.single ? 0 : 180);
-      z += 0.06;
+      z += p.zoom;
     }
     return {
       mode, compatibilityPolicy, tick, squares, ribbons: [],

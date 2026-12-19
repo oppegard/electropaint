@@ -68,7 +68,17 @@ static void checkPreviewOptions(void) {
     }
 }
 
+static void checkQuarterStep(uint32_t seed, int steps, const float expected[3]) {
+    EPIndy *show = ep_indy_create((EPIndyOptions){seed, EPSingle});
+    for (int i = 0; i < steps; ++i) ep_indy_step(show);
+    const float *color = ep_indy_render(show, 888, 720, .25f)->vertices[0].color;
+    for (int c = 0; c < 3; ++c) assert(fabsf(color[c] - expected[c]) < .00002f);
+    ep_indy_destroy(show);
+}
+
 int main(void) {
+    checkQuarterStep(1263906658, 94, (float[]){0, .80245686f, .07861951f});
+    checkQuarterStep(683290895, 1446, (float[]){.95106167f, .83993644f, 1});
     assert(!ep_indy_create((EPIndyOptions){.seed = 1, .strands = 8}));
     checkPreviewOptions();
     checkReplay("tests/fixtures/indy.csv", EPSingle, 34, 17517);

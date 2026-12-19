@@ -125,6 +125,11 @@ static double blend(double a, double b, double t) { return a + (b - a) * t; }
 static double rotate(double a, double b, double t) {
     return a + remainder(b - a, 360) * t;
 }
+static double foldTwixt(double a, double b, double t) {
+    if (b - a > .5) return b * t + (a + 1) * (1 - t);
+    if (b - a < -.5) return (b + 1) * t + a * (1 - t);
+    return blend(a, b, t);
+}
 
 static Pose sample(const EPIndy *show, unsigned age, double t) {
     uint64_t i = show->steps - age - 1;
@@ -136,7 +141,7 @@ static Pose sample(const EPIndy *show, unsigned age, double t) {
         blend(a.arm, b.arm, t), blend(a.wrist, b.wrist, t),
         rotate(a.spin, b.spin, t), rotate(a.flip, b.flip, t),
         blend(a.twist, b.twist, t), rotate(a.wheel, b.wheel, t),
-        blend(a.hue, b.hue, t), blend(a.light, b.light, t), a.outline
+        foldTwixt(fmod(a.hue, 1), fmod(b.hue, 1), t), foldTwixt(a.light, b.light, t), a.outline
     };
 }
 
